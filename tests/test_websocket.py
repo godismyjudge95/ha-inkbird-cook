@@ -181,3 +181,15 @@ async def test_dock_state_survives_a_reload(hass, setup_entry) -> None:
     station = setup_entry.runtime_data.station
     assert station.status is not None and station.status[0].charging
     assert station.batteries is not None and station.batteries.station == 100
+
+
+async def test_unknown_dock_state_counts_as_connected(hass, ws, setup_entry) -> None:
+    hub: CookHub = setup_entry.runtime_data
+    hub.station.connected = True
+    hub.station.status = None
+    hub.station.temps = [ProbeTemps(21.0, 21.0)] * 4
+    assert (await ws.call(type="inkbird_cook/subscribe"))["success"]
+    probe = (await ws.event())["probes"][0]
+    assert probe["connected"] is True
+    assert probe["charging"] is False
+    assert probe["food_c"] == 21.0

@@ -60,7 +60,8 @@ def snapshot(hub: CookHub) -> dict[str, Any]:
                 "probe": probe,
                 "food_c": temps.food_c if station.connected else None,
                 "ambient_c": temps.ambient_c if station.connected else None,
-                "connected": bool(station.connected and status and status.connected),
+                # Unknown dock state (the station has not reported it yet) counts as in use.
+                "connected": station.connected and (status is None or status.connected),
                 "charging": bool(status and status.charging),
                 "battery": batteries.probes[probe - 1] if batteries else None,
                 "phase": cook.phase.value,
