@@ -88,6 +88,7 @@ class CookHub:
             probe = int(key)
             if probe in self.cooks:
                 self.cooks[probe] = ProbeCook.from_dict(probe, data)
+        self.station.restore(stored.get("station_dps", {}))
         self.entry.async_create_background_task(
             self.hass, self.station.run(), "inkbird_cook station link"
         )
@@ -191,7 +192,10 @@ class CookHub:
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
 
     def _data_to_save(self) -> dict[str, Any]:
-        return {"probes": {str(probe): cook.to_dict() for probe, cook in self.cooks.items()}}
+        return {
+            "probes": {str(probe): cook.to_dict() for probe, cook in self.cooks.items()},
+            "station_dps": self.station.last_state_dps,
+        }
 
     async def _save_now(self) -> None:
         await self._store.async_save(self._data_to_save())

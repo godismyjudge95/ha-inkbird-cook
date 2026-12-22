@@ -91,3 +91,20 @@ def test_target_dp() -> None:
     assert [target_dp(p) for p in range(1, 5)] == ["122", "123", "124", "125"]
     with pytest.raises(ValueError):
         target_dp(5)
+
+
+def test_values_read_from_a_real_station() -> None:
+    """Captured on 2026-12-22: all four probes in the dock at room temperature."""
+    temps = parse_temperatures("0gDSANIAyADSANIA0gDSAPYC")
+    assert temps == [
+        ProbeTemps(21.0, 21.0),
+        ProbeTemps(21.0, 20.0),
+        ProbeTemps(21.0, 21.0),
+        ProbeTemps(21.0, 21.0),
+    ]
+    assert parse_state("AxADEAMQAxASBAA=") == [ProbeStatus(connected=True, charging=True)] * 4
+    assert parse_batteries("ZGRkZGQ=") == Batteries(100, (100, 100, 100, 100))
+    assert parse_target("AAAAAAAAAA==") == Target(None, None)
+    # The station accepted this write for probe 1 and reported the same value back.
+    assert encode_target(Target(high_c=(135 - 32) * 5 / 9, low_c=None)) == "EEYFAAAAAA=="
+    assert encode_target(Target(None, None)) == "AAAAAAAAAA=="

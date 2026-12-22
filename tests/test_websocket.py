@@ -171,3 +171,13 @@ async def test_sensors(hass, setup_entry) -> None:
     await hass.async_block_till_done()
     assert hass.states.get("sensor.inkbird_int_14_bw_probe_1_food").state == "unavailable"
     assert hass.states.get("sensor.inkbird_int_14_bw_probe_1_cook").state == "idle"
+
+
+async def test_dock_state_survives_a_reload(hass, setup_entry) -> None:
+    hub: CookHub = setup_entry.runtime_data
+    hub.station._handle_dps({"131": "AxADEAMQAxASBAA=", "103": "ZGRkZGQ="})
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    station = setup_entry.runtime_data.station
+    assert station.status is not None and station.status[0].charging
+    assert station.batteries is not None and station.batteries.station == 100

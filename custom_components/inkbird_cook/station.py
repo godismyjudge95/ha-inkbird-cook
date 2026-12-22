@@ -55,6 +55,9 @@ class Station:
         self.temps: list[ProbeTemps] = [ProbeTemps(None, None)] * PROBE_COUNT
         self.status: list[ProbeStatus] | None = None
         self.batteries: Batteries | None = None
+        # The station sends battery and dock state only when they change, so the last
+        # values are saved and restored with the cooks.
+        self.last_state_dps: dict[str, Any] = {}
 
     def probe_reading(self, probe: int) -> tuple[float | None, float | None, bool]:
         """Food °C, ambient °C, and whether the probe is out of the dock and reporting."""
@@ -107,16 +110,25 @@ class Station:
                 await client.heartbeat()
                 last_heartbeat = now
 
+    def restore(self, state_dps: dict[str, Any]) -> None:
+        """Battery and dock state saved before a restart."""
+        self._apply(state_dps)
+
     def _handle_dps(self, dps: dict[str, Any]) -> None:
+        if self._apply(dps):
+            self._on_update()
+
+    def _apply(self, dps: dict[str, Any]) -> bool:
         changed = False
         if DP_TEMPERATURES in dps and (temps := parse_temperatures(dps[DP_TEMPERATURES])):
             self.temps, changed = temps, True
         if DP_STATE in dps and (status := parse_state(dps[DP_STATE])):
             self.status, changed = status, True
+            self.last_state_dps[DP_STATE] = dps[DP_STATE]
         if DP_BATTERY in dps and (batteries := parse_batteries(dps[DP_BATTERY])):
             self.batteries, changed = batteries, True
-        if changed:
-            self._on_update()
+            self.last_state_dps[DP_BATTERY] = dps[DP_BATTERY]
+        return changed
 
     def _set_connected(self, connected: bool) -> None:
         if connected != self.connected:
