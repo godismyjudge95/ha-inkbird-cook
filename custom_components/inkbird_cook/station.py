@@ -24,7 +24,7 @@ from .codec import (
     parse_temperatures,
     target_dp,
 )
-from .tuya import TuyaClient, TuyaError
+from .tuya import TuyaClient, TuyaError, TuyaUnreachable
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +32,10 @@ POLL_SECONDS = 5
 HEARTBEAT_SECONDS = 30
 # No frame for this long means the link is dead even if the socket looks open.
 STALE_SECONDS = 30
+# A sleeping station does not accept connections. One attempt is one TCP packet, so
+# trying often finds the station within seconds of waking at almost no cost.
+WAKE_RETRY_SECONDS = 3
+# Backoff for other failures, such as a wrong key or a link that drops.
 RETRY_MIN_SECONDS = 5
 RETRY_MAX_SECONDS = 30
 
@@ -75,6 +79,17 @@ class Station:
             client = TuyaClient(self._host, self._device_id, self._local_key)
             try:
                 await client.connect()
+            except TuyaUnreachable:
+                await client.close()
+                await asyncio.sleep(WAKE_RETRY_SECONDS)
+                continue
+            except (TuyaError, OSError, TimeoutError) as err:
+                _LOGGER.debug("Station handshake failed: %s", err)
+                await client.close()
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, RETRY_MAX_SECONDS)
+                continue
+            try:
                 self._client = client
                 self._set_connected(True)
                 delay = RETRY_MIN_SECONDS
@@ -99,6 +114,8 @@ class Station:
 
     async def _poll(self, client: TuyaClient) -> None:
         await client.query()
+        # The query answer has no temperatures, so ask for them at once.
+        await client.refresh(POLLED_DPS)
         last_heartbeat = time.monotonic()
         while True:
             await asyncio.sleep(POLL_SECONDS)

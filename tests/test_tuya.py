@@ -19,6 +19,7 @@ from custom_components.inkbird_cook.tuya import (
     TuyaAuthError,
     TuyaClient,
     TuyaError,
+    TuyaUnreachable,
     decode_frame,
     encode_frame,
     frame_dps,
@@ -209,3 +210,13 @@ async def test_wrong_key_fails_the_handshake() -> None:
 def test_local_key_length_is_checked() -> None:
     with pytest.raises(ValueError):
         TuyaClient("127.0.0.1", DEVICE_ID, "short")
+
+
+async def test_a_refused_connection_is_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refuse(*_args: object) -> None:
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(asyncio, "open_connection", refuse)
+    client = TuyaClient("10.0.0.2", "dev", "0123456789abcdef")
+    with pytest.raises(TuyaUnreachable):
+        await client.connect()

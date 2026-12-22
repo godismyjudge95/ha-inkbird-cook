@@ -43,6 +43,8 @@ RETCODE_LEN = 4
 VERSION_HEADER = b"3.5" + bytes(12)
 MAX_FRAME_LENGTH = 64 * 1024
 DEFAULT_PORT = 6668
+# A device on the LAN accepts a connection in milliseconds.
+CONNECT_TIMEOUT = 3.0
 
 
 class Command(IntEnum):
@@ -64,6 +66,10 @@ class TuyaError(Exception):
 
 class TuyaAuthError(TuyaError):
     """The local key does not match the device."""
+
+
+class TuyaUnreachable(TuyaError):
+    """The device did not accept a TCP connection (asleep, off the network, or wrong host)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,9 +182,12 @@ class TuyaClient:
 
     async def connect(self) -> None:
         """Open the socket and negotiate the session key."""
-        self._reader, self._writer = await asyncio.wait_for(
-            asyncio.open_connection(self._host, self._port), self._timeout
-        )
+        try:
+            self._reader, self._writer = await asyncio.wait_for(
+                asyncio.open_connection(self._host, self._port), CONNECT_TIMEOUT
+            )
+        except (OSError, TimeoutError) as err:
+            raise TuyaUnreachable(f"No connection to {self._host}:{self._port}") from err
         self._key = self._local_key
         self._buffer = b""
         local_nonce = os.urandom(16)
