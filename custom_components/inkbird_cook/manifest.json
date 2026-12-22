@@ -1,0 +1,14 @@
+{
+  "domain": "inkbird_cook",
+  "name": "Inkbird Cook",
+  "codeowners": ["@godismyjudge95"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "lovelace", "websocket_api"],
+  "documentation": "https://github.com/godismyjudge95/ha-inkbird-cook",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/godismyjudge95/ha-inkbird-cook/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

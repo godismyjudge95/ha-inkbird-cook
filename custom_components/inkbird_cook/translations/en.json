@@ -1,0 +1,75 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Inkbird INT-14-BW",
+        "description": "Home Assistant talks to the station on your local network only. Get the device ID and the 16-character local key from the Tuya IoT Platform after you pair the station in Smart Life.",
+        "data": {
+          "host": "Station IP address",
+          "device_id": "Tuya device ID",
+          "local_key": "Tuya local key"
+        },
+        "data_description": {
+          "host": "Reserve this address in your router, so it does not change.",
+          "local_key": "Pairing the station again makes a new key."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the station connection",
+        "data": {
+          "host": "Station IP address",
+          "device_id": "Tuya device ID",
+          "local_key": "Tuya local key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No temperatures from the station. Make sure it is on and awake, the IP address is correct, and Home Assistant can reach port 6668.",
+      "invalid_auth": "The station did not accept the local key.",
+      "invalid_key": "The local key must be 16 characters."
+    },
+    "abort": {
+      "already_configured": "This station is already set up.",
+      "reconfigure_successful": "The connection is changed.",
+      "unique_id_mismatch": "This is a different station. Add it as a new one."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cook alerts",
+        "description": "The card on the dashboard always shows alerts and can beep. Choose where else they go.",
+        "data": {
+          "notify_services": "Phones",
+          "speakers": "Speakers",
+          "tts_entity": "Text-to-speech engine",
+          "station_alarm": "Station alarm"
+        },
+        "data_description": {
+          "notify_services": "Push notifications to these Home Assistant apps.",
+          "speakers": "Speak alerts on these speakers. Needs a text-to-speech engine.",
+          "station_alarm": "Write each cook's target to the station, so it beeps at the target even if Home Assistant is down."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "food": { "name": "Probe {probe} food" },
+      "ambient": { "name": "Probe {probe} grill" },
+      "phase": {
+        "name": "Probe {probe} cook",
+        "state": {
+          "idle": "Not cooking",
+          "cooking": "Cooking",
+          "almost": "Almost ready",
+          "ready": "Ready",
+          "resting": "Resting",
+          "done": "Done"
+        }
+      },
+      "eta": { "name": "Probe {probe} ready at" },
+      "probe_battery": { "name": "Probe {probe} battery" }
+    }
+  }
+}
