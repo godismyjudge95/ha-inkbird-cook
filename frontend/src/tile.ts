@@ -17,8 +17,8 @@ export interface TileContext {
 
 type StatusTone = "" | "muted" | "red" | "amber" | "green";
 
-/** The status line of a probe and its tone. */
-export function status(p: ProbeView, now: number, unit: Unit): { text: string; tone: StatusTone } {
+/** The status line of a probe, its tone, and a smaller second line. */
+export function status(p: ProbeView, now: number, unit: Unit): { text: string; tone: StatusTone; note?: string } {
   if (p.charging) return { text: "In dock", tone: "muted" };
   if (!p.connected) return p.phase === "idle" ? { text: "No probe", tone: "muted" } : { text: "No probe signal", tone: "red" };
   switch (p.phase) {
@@ -32,8 +32,8 @@ export function status(p: ProbeView, now: number, unit: Unit): { text: string; t
       return { text: "Ready — take it off", tone: "green" };
     case "resting": {
       const left = p.rest_ends_at === null ? "" : ` ${countdown(p.rest_ends_at - now)}`;
-      const peak = p.peak_c === null ? "" : ` · peak ${formatTemp(p.peak_c, unit)}°`;
-      return { text: `Resting${left}${peak}`, tone: "" };
+      const note = p.peak_c === null ? undefined : `Peak ${formatTemp(p.peak_c, unit)}°`;
+      return { text: `Resting${left}`, tone: "", note };
     }
     case "done":
       return { text: "Rest done", tone: "green" };
@@ -96,6 +96,7 @@ export function tile(p: ProbeView, ctx: TileContext): TemplateResult {
     <div class="tile-gauge">${probeGauge(p, ctx)}</div>
     ${ambientLine(p, ctx.unit)}
     <div class="status ${st.tone} num">${st.text}</div>
+    ${st.note ? html`<div class="status-note num">${st.note}</div>` : nothing}
     ${p.phase === "idle" && !dim
       ? html`<button
           class="btn solid set"
@@ -154,8 +155,10 @@ export const tileStyles = css`
     color: var(--ic-muted);
     font-size: 14px;
   }
+  /* The gauge also shrinks with the screen height, so the grid fits short
+     landscape screens such as a wall tablet without a scroll. */
   .tile-gauge {
-    width: min(100%, 230px);
+    width: min(100%, var(--gauge-max, 230px), max(150px, calc(100vh - 392px)));
     margin: 4px auto -14px;
   }
   .ambient {
@@ -192,6 +195,12 @@ export const tileStyles = css`
     font-size: 20px;
     font-weight: 700;
     min-height: 28px;
+  }
+  .status-note {
+    margin-top: -6px;
+    text-align: center;
+    font-size: 15px;
+    color: var(--ic-muted);
   }
   .status.muted {
     color: var(--ic-muted);

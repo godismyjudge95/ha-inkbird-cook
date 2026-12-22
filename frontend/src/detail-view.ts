@@ -16,10 +16,12 @@ export class DetailView extends LitElement {
   unit: Unit = "°C";
   now = 0;
   private _confirmStop = false;
-  private _width = 0;
+  // The chart box gets its size from CSS; the chart is drawn at that size.
+  private _size = { width: 0, height: 0 };
   private _observer = new ResizeObserver(([entry]) => {
     const width = Math.floor(entry.contentRect.width);
-    if (width !== this._width) this._width = width;
+    const height = Math.floor(entry.contentRect.height);
+    if (width !== this._size.width || height !== this._size.height) this._size = { width, height };
   });
 
   static override properties = {
@@ -29,7 +31,7 @@ export class DetailView extends LitElement {
     unit: { attribute: false },
     now: { attribute: false },
     _confirmStop: { state: true },
-    _width: { state: true },
+    _size: { state: true },
   };
 
   protected override firstUpdated(): void {
@@ -67,10 +69,10 @@ export class DetailView extends LitElement {
         </div>
         <div class="right">
           <div class="chart-box">
-            ${this._width
+            ${this._size.width
               ? chart({
-                  width: this._width,
-                  height: this._width > 500 ? 280 : 220,
+                  width: this._size.width,
+                  height: this._size.height,
                   samples: this.history ?? [],
                   unit: this.unit,
                   color: probeColor(p.probe),
@@ -145,9 +147,12 @@ export class DetailView extends LitElement {
         display: block;
         container-type: inline-size;
       }
+      /* Narrow: title, body, actions in one column. Wide: the actions sit in
+         the title row, so the body gets the height. */
       .detail {
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "top" "body" "actions";
         gap: 16px;
         padding: 16px;
         border-radius: var(--ic-radius);
@@ -156,9 +161,11 @@ export class DetailView extends LitElement {
         border-top: 4px solid var(--c);
       }
       .top {
+        grid-area: top;
         display: flex;
         align-items: center;
         gap: 12px;
+        min-width: 0;
       }
       h2 {
         margin: 0;
@@ -170,6 +177,7 @@ export class DetailView extends LitElement {
         white-space: nowrap;
       }
       .body {
+        grid-area: body;
         display: grid;
         gap: 16px;
       }
@@ -190,7 +198,8 @@ export class DetailView extends LitElement {
       }
       .chart-box {
         position: relative;
-        min-height: 220px;
+        height: 220px;
+        overflow: hidden;
       }
       .chart {
         display: block;
@@ -234,13 +243,14 @@ export class DetailView extends LitElement {
       .stats {
         margin: 0;
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
         gap: 8px;
       }
       .stats div {
         padding: 10px 12px;
         border-radius: 12px;
         background: var(--ic-raised);
+        min-width: 0;
       }
       dt {
         font-size: 13px;
@@ -250,8 +260,12 @@ export class DetailView extends LitElement {
         margin: 2px 0 0;
         font-size: 19px;
         font-weight: 650;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .actions {
+        grid-area: actions;
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
@@ -263,15 +277,41 @@ export class DetailView extends LitElement {
         font-size: 18px;
         font-weight: 600;
       }
-      @container (max-width: 520px) {
+      @container (max-width: 759px) {
         .actions .btn {
           flex: 1 1 140px;
         }
       }
       @container (min-width: 760px) {
+        .detail {
+          grid-template-columns: minmax(0, 1fr) auto;
+          grid-template-areas: "top actions" "body body";
+        }
+        .confirm {
+          margin-right: 4px;
+        }
         .body {
-          grid-template-columns: minmax(260px, 340px) 1fr;
+          grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
           align-items: start;
+        }
+        /* The gauge and the graph grow and shrink with the screen height. */
+        .big-gauge {
+          width: min(100%, 320px, max(180px, calc(100vh - 380px)));
+        }
+        .chart-box {
+          height: clamp(130px, calc(100vh - 480px), 340px);
+        }
+      }
+      @media (max-height: 760px) {
+        .detail {
+          gap: 12px;
+          padding: 12px;
+        }
+        .stats div {
+          padding: 6px 10px;
+        }
+        dd {
+          font-size: 17px;
         }
       }
     `,

@@ -409,20 +409,33 @@ class InkbirdCookCard extends LitElement {
       .grid {
         display: grid;
         gap: 12px;
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 420px);
+        justify-content: center;
+      }
+      inkbird-cook-setup {
+        width: 100%;
+        max-width: 960px;
+        align-self: center;
       }
       @container (min-width: 500px) {
         .grid {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-template-columns: repeat(2, minmax(0, 420px));
         }
       }
-      @container (min-width: 1000px) {
-        .grid {
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
+      @container (min-width: 760px) {
         .hint {
           order: 0;
           flex-basis: auto;
+        }
+      }
+      @container (min-width: 880px) {
+        .grid {
+          grid-template-columns: repeat(4, minmax(0, 420px));
+        }
+      }
+      @container (min-width: 1400px) {
+        .grid {
+          --gauge-max: 270px;
         }
       }
       .msg {
@@ -510,6 +523,25 @@ class InkbirdCookCard extends LitElement {
       }
       .alert-all .btn {
         background: var(--ic-raised);
+      }
+      /* Short landscape screens: the wall tablet shows the card in about 672 px. */
+      @media (max-height: 760px) {
+        .card {
+          gap: 8px;
+          padding: 8px;
+        }
+        header {
+          min-height: 36px;
+        }
+        h1 {
+          font-size: 22px;
+        }
+        .alert {
+          padding: 8px 10px 8px 14px;
+        }
+        .alert-msg {
+          font-size: 18px;
+        }
       }
     `,
   ];

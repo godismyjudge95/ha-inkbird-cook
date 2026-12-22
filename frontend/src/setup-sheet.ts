@@ -192,21 +192,18 @@ export class SetupSheet extends LitElement {
     </div>`;
   }
 
+  // One dense grid in category order; each button names its category.
   private _foods(): TemplateResult {
-    const groups = new Map<string, Food[]>();
-    for (const food of this.foods) groups.set(food.category, [...(groups.get(food.category) ?? []), food]);
-    return html`
-      ${[...groups].map(
-        ([category, foods]) => html`<h3>${category}</h3>
-          <div class="choices">
-            ${foods.map((f) => html`<button class="choice" @click=${() => this._pickFood(f)}>${f.name}</button>`)}
-          </div>`,
+    return html`<div class="choices foods">
+      ${this.foods.map(
+        (f) => html`<button class="choice food" @click=${() => this._pickFood(f)}>
+          <span class="cat">${f.category}</span><span>${f.name}</span>
+        </button>`,
       )}
-      <h3>Other</h3>
-      <div class="choices">
-        <button class="choice" @click=${() => this._pickFood(null)}>Custom</button>
-      </div>
-    `;
+      <button class="choice food" @click=${() => this._pickFood(null)}>
+        <span class="cat">Other</span><span>Custom</span>
+      </button>
+    </div>`;
   }
 
   private _donenessStep(): TemplateResult {
@@ -245,65 +242,73 @@ export class SetupSheet extends LitElement {
     const pre = Math.round(deltaToUser(this._preAlarm, u) * 10) / 10;
     const placeholder = this._food ? (this._doneness && this._food.doneness.length > 1 ? `${this._food.name} · ${this._doneness.name}` : this._food.name) : `Probe ${this.probe}`;
     return html`<div class="settings">
-      <section class="row target">
-        <h3>Target</h3>
-        ${this._stepper("target", `${formatTemp(this._target, u)}°`, (n) => {
-          this._target = this._nudge(this._target, n);
-        })}
-      </section>
-      <section class="row">
-        <h3>Pre-alarm</h3>
-        <div class="chips">
-          ${PRE_ALARMS[u].map(
-            (v) => html`<button
-              class="chip ${Math.abs(pre - v) < 0.05 ? "on" : ""}"
-              @click=${() => (this._preAlarm = deltaFromUser(v, u))}
-            >
-              ${v === 0 ? "Off" : `${v}°`}
-            </button>`,
-          )}
-        </div>
-      </section>
-      <section class="row">
-        <h3>Grill range</h3>
-        <div class="chips">
-          <button class="chip ${this._rangeOn ? "" : "on"}" @click=${() => (this._rangeOn = false)}>Off</button>
-          <button class="chip ${this._rangeOn ? "on" : ""}" @click=${() => (this._rangeOn = true)}>On</button>
-        </div>
-      </section>
-      ${this._rangeOn
-        ? html`<section class="row range">
-            <h3>Low</h3>
-            ${this._stepper("grill low", `${formatTemp(this._rangeMin, u)}°`, (n) => {
-              this._rangeMin = Math.min(this._nudge(this._rangeMin, n), this._nudge(this._rangeMax, -1));
+        <div class="col">
+          <section class="row target">
+            <h3>Target</h3>
+            ${this._stepper("target", `${formatTemp(this._target, u)}°`, (n) => {
+              this._target = this._nudge(this._target, n);
             })}
-            <h3>High</h3>
-            ${this._stepper("grill high", `${formatTemp(this._rangeMax, u)}°`, (n) => {
-              this._rangeMax = Math.max(this._nudge(this._rangeMax, n), this._nudge(this._rangeMin, 1));
+          </section>
+          <section class="row">
+            <h3>Pre-alarm</h3>
+            <div class="chips">
+              ${PRE_ALARMS[u].map(
+                (v) => html`<button
+                  class="chip ${Math.abs(pre - v) < 0.05 ? "on" : ""}"
+                  @click=${() => (this._preAlarm = deltaFromUser(v, u))}
+                >
+                  ${v === 0 ? "Off" : `${v}°`}
+                </button>`,
+              )}
+            </div>
+          </section>
+          <section class="row">
+            <h3>Rest</h3>
+            ${this._stepper("rest minutes", `${this._rest} min`, (n) => {
+              this._rest = Math.min(Math.max(this._rest + n, 0), 240);
             })}
-          </section>`
-        : nothing}
-      <section class="row">
-        <h3>Rest</h3>
-        ${this._stepper("rest minutes", `${this._rest} min`, (n) => {
-          this._rest = Math.min(Math.max(this._rest + n, 0), 240);
-        })}
-      </section>
-      <section class="row">
-        <h3>Label</h3>
-        <input
-          type="text"
-          maxlength="40"
-          .value=${this._label}
-          placeholder=${placeholder}
-          @input=${(e: Event) => (this._label = (e.target as HTMLInputElement).value)}
-        />
-      </section>
-      ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : nothing}
-      <button class="btn solid go" ?disabled=${this._busy} @click=${this._submit}>
-        ${this._busy ? "Saving…" : this.current ? "Save" : `Start cook · ${formatUser(toUser(this._target, u), u)}°`}
-      </button>
-    </div>`;
+          </section>
+        </div>
+        <div class="col">
+          <section class="row">
+            <h3>Grill range</h3>
+            <div class="chips">
+              <button class="chip ${this._rangeOn ? "" : "on"}" @click=${() => (this._rangeOn = false)}>Off</button>
+              <button class="chip ${this._rangeOn ? "on" : ""}" @click=${() => (this._rangeOn = true)}>On</button>
+            </div>
+          </section>
+          ${this._rangeOn
+            ? html`<section class="row">
+                  <h3>Low</h3>
+                  ${this._stepper("grill low", `${formatTemp(this._rangeMin, u)}°`, (n) => {
+                    this._rangeMin = Math.min(this._nudge(this._rangeMin, n), this._nudge(this._rangeMax, -1));
+                  })}
+                </section>
+                <section class="row">
+                  <h3>High</h3>
+                  ${this._stepper("grill high", `${formatTemp(this._rangeMax, u)}°`, (n) => {
+                    this._rangeMax = Math.max(this._nudge(this._rangeMax, n), this._nudge(this._rangeMin, 1));
+                  })}
+                </section>`
+            : nothing}
+          <section class="row">
+            <h3>Label</h3>
+            <input
+              type="text"
+              maxlength="40"
+              .value=${this._label}
+              placeholder=${placeholder}
+              @input=${(e: Event) => (this._label = (e.target as HTMLInputElement).value)}
+            />
+          </section>
+        </div>
+      </div>
+      <div class="footer">
+        ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : nothing}
+        <button class="btn solid go" ?disabled=${this._busy} @click=${this._submit}>
+          ${this._busy ? "Saving…" : this.current ? "Save" : `Start cook · ${formatUser(toUser(this._target, u), u)}°`}
+        </button>
+      </div>`;
   }
 
   static override styles = [
@@ -324,7 +329,7 @@ export class SetupSheet extends LitElement {
         display: flex;
         align-items: center;
         gap: 12px;
-        margin-bottom: 8px;
+        margin-bottom: 12px;
       }
       h2 {
         flex: 1;
@@ -337,7 +342,7 @@ export class SetupSheet extends LitElement {
         white-space: nowrap;
       }
       h3 {
-        margin: 18px 0 10px;
+        margin: 0;
         font-size: 14px;
         font-weight: 600;
         text-transform: uppercase;
@@ -349,13 +354,17 @@ export class SetupSheet extends LitElement {
         grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
         gap: 10px;
       }
+      .choices.foods {
+        grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+        grid-auto-rows: 1fr;
+        gap: 8px;
+      }
       .choices.wide {
         grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-        margin-top: 16px;
       }
       .choice {
         min-height: 64px;
-        padding: 10px 16px;
+        padding: 8px 14px;
         border-radius: 14px;
         border: 1px solid var(--ic-line);
         background: var(--ic-raised);
@@ -363,6 +372,23 @@ export class SetupSheet extends LitElement {
         font-weight: 600;
         text-align: left;
         cursor: pointer;
+        min-width: 0;
+      }
+      .food {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        min-height: 60px;
+        font-size: 17px;
+        line-height: 1.2;
+      }
+      .food .cat {
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--ic-faint);
       }
       .choice:active,
       .chip:active {
@@ -381,23 +407,19 @@ export class SetupSheet extends LitElement {
         color: var(--c);
       }
       .settings {
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
       }
       .row {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 12px 16px;
-        padding: 6px 0;
+        gap: 8px 16px;
+        padding: 8px 0;
         border-bottom: 1px solid var(--ic-line);
       }
       .row h3 {
-        margin: 0;
-        width: 120px;
-      }
-      .range h3 {
-        width: auto;
+        width: 110px;
       }
       .stepper {
         display: flex;
@@ -426,9 +448,9 @@ export class SetupSheet extends LitElement {
         gap: 8px;
       }
       .chip {
-        min-width: 72px;
+        min-width: 64px;
         min-height: 56px;
-        padding: 0 16px;
+        padding: 0 14px;
         border-radius: 28px;
         border: 1px solid var(--ic-line);
         background: var(--ic-raised);
@@ -443,7 +465,7 @@ export class SetupSheet extends LitElement {
       }
       input {
         flex: 1;
-        min-width: 200px;
+        min-width: 180px;
         min-height: 56px;
         padding: 0 16px;
         border-radius: 14px;
@@ -456,8 +478,20 @@ export class SetupSheet extends LitElement {
       input::placeholder {
         color: var(--ic-faint);
       }
+      /* The main button stays in reach at the bottom of the screen while the
+         settings scroll. */
+      .footer {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        margin: 0 -16px -16px;
+        padding: 12px 16px 16px;
+        background: var(--ic-surface);
+        border-radius: 0 0 var(--ic-radius) var(--ic-radius);
+        box-shadow: 0 -10px 14px -10px rgba(0, 0, 0, 0.8);
+      }
       .error {
-        margin-top: 12px;
+        margin-bottom: 12px;
         padding: 12px 16px;
         border-radius: 12px;
         background: rgba(255, 75, 75, 0.15);
@@ -465,7 +499,7 @@ export class SetupSheet extends LitElement {
         font-weight: 600;
       }
       .go {
-        margin-top: 16px;
+        width: 100%;
         min-height: 64px;
         font-size: 20px;
       }
@@ -473,11 +507,44 @@ export class SetupSheet extends LitElement {
         .row h3 {
           width: 100%;
         }
-        .range h3 {
-          width: 100%;
+        .target .stepper .value {
+          min-width: 0;
+          flex: 1;
         }
-        .choices {
-          grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        .target .stepper,
+        .row .stepper {
+          flex: 1;
+          justify-content: space-between;
+        }
+        .choices.foods {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @container (min-width: 800px) {
+        .settings {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          column-gap: 32px;
+        }
+      }
+      @media (max-height: 760px) {
+        .sheet {
+          padding: 12px 16px;
+        }
+        .top {
+          margin-bottom: 8px;
+        }
+        .row {
+          padding: 6px 0;
+        }
+        .footer {
+          margin: 0 -16px -12px;
+          padding: 10px 16px 12px;
+        }
+        .go {
+          min-height: 56px;
+        }
+        .choices.foods .food {
+          min-height: 56px;
         }
       }
     `,

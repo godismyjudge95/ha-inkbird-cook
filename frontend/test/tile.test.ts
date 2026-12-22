@@ -47,9 +47,11 @@ describe("status", () => {
   test("by phase", () => {
     expect(status(base, 1000, "°F").text).toBe("Done in 42 min");
     expect(status({ ...base, phase: "ready" }, 1000, "°F").text).toBe("Ready — take it off");
-    expect(status({ ...base, phase: "resting", rest_ends_at: 1452, peak_c: 57.2 }, 1000, "°F").text).toBe(
-      "Resting 7:32 · peak 135°",
-    );
+    expect(status({ ...base, phase: "resting", rest_ends_at: 1452, peak_c: 57.2 }, 1000, "°F")).toEqual({
+      text: "Resting 7:32",
+      tone: "",
+      note: "Peak 135°",
+    });
     expect(status({ ...base, charging: true }, 1000, "°F").text).toBe("In dock");
     expect(status({ ...base, connected: false }, 1000, "°F").tone).toBe("red");
     expect(status({ ...base, connected: false, phase: "idle" }, 1000, "°F").text).toBe("No probe");

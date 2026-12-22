@@ -36,6 +36,8 @@ alarm_sound: true
 
 The integration loads the card on every dashboard. The card talks to the integration through the [websocket API](docs/websocket.md).
 
+A screen that was open before the install or an update loads the new card only after a full page load. Until then, a non-admin user sees an empty red box. Reload the page, or send the Home Assistant app the `command_webview` notification with the dashboard path.
+
 ## Protocol
 
 - `tuya.py`: the Tuya 3.5 session. AES-GCM frames, and a session key negotiated with HMAC-SHA256.

@@ -1,6 +1,9 @@
 // The preview page: the real card with a fake `hass` and a made-up cook.
 // URL options: ?unit=C for °C, ?open=N for the detail view of probe N,
-// ?setup=N for the setup of probe N, ?sound=0 to turn the alarm sound off.
+// ?setup=N for the setup of probe N, ?sound=0 to turn the alarm sound off,
+// ?w=1280&h=672 to frame the card area of a screen (the view scrolls inside
+// it; set the browser to w × h+56, plus 256 px with ?sidebar=1),
+// ?stationfail=1 to fail the station alarm on start_cook.
 
 import "../src/card";
 import type { HomeAssistant } from "../src/ha-types";
@@ -192,7 +195,24 @@ const card = document.createElement("inkbird-cook-card") as HTMLElement & {
 };
 card.setConfig({ type: "custom:inkbird-cook-card", alarm_sound: params.get("sound") !== "0" });
 card.hass = hass;
-document.getElementById("view")!.append(card);
+const view = document.getElementById("view")!;
+view.append(card);
+
+if (params.get("sidebar") === "1") {
+  document.body.classList.add("with-sidebar");
+  document.querySelector<HTMLElement>(".sidebar")!.hidden = false;
+}
+if (params.has("w") && params.has("h")) {
+  document.body.classList.add("framed");
+  view.style.width = `${params.get("w")}px`;
+  view.style.height = `${params.get("h")}px`;
+}
+
+// For automated checks: how far the card area scrolls, in px.
+(window as unknown as { overflow(): { x: number; y: number } }).overflow = () => {
+  const scroller = document.body.classList.contains("framed") ? view : document.documentElement;
+  return { x: scroller.scrollWidth - scroller.clientWidth, y: scroller.scrollHeight - scroller.clientHeight };
+};
 
 // Opens a view through the card's own tiles, as a tap would.
 async function openFromUrl(): Promise<void> {

@@ -6,14 +6,22 @@
     <title>Inkbird Cook preview</title>
     <style>
       html, body { margin: 0; background: #111; }
-      /* As a panel view in Home Assistant: a 56 px header over the view. */
-      .header { position: sticky; top: 0; z-index: 4; height: 56px; display: flex; align-items: center; padding: 0 16px;
-        background: #1c1c1c; color: #eee; font: 600 18px system-ui, sans-serif; }
+      /* A stand-in for the Home Assistant frame: a 56 px top bar, an optional
+         256 px sidebar, and a panel view that holds the card. */
+      .topbar { position: sticky; top: 0; z-index: 4; height: 56px; display: flex; align-items: center; padding: 0 16px;
+        box-sizing: border-box; background: #1c1c1c; color: #eee; font: 600 18px system-ui, sans-serif; }
+      .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 256px; background: #181818; border-right: 1px solid #2a2a2a;
+        color: #888; font: 500 15px system-ui, sans-serif; padding: 72px 16px; box-sizing: border-box; }
+      body.with-sidebar { padding-left: 256px; }
       #view { --header-height: 56px; }
+      /* Framed: the view is a scroller of exactly w × h, as the card area of a given screen. */
+      body.framed { overflow: hidden; }
+      body.framed #view { --header-height: 0px; overflow: auto; box-sizing: border-box; }
     </style>
   </head>
   <body>
-    <div class="header">Home Assistant</div>
+    <nav class="sidebar" hidden>Sidebar</nav>
+    <div class="topbar">Home Assistant</div>
     <div id="view"></div>
     <script src="static/harness.js"></script>
   </body>
