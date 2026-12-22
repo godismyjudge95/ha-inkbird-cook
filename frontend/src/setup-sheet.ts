@@ -1,0 +1,487 @@
+import { LitElement, type TemplateResult, css, html, nothing } from "lit";
+import { back, close, minus, plus } from "./icons";
+import { probeColor } from "./probe";
+import { shared } from "./styles";
+import type { CookSettings, Doneness, Food, StartCook } from "./types";
+import {
+  type Unit,
+  deltaFromUser,
+  deltaToUser,
+  formatTemp,
+  formatUser,
+  fromUser,
+  roundUser,
+  step,
+  toUser,
+} from "./units";
+
+export type Step = 1 | 2 | 3;
+
+/** Pre-alarm choices in the user unit; 0 is off. */
+const PRE_ALARMS: Record<Unit, number[]> = { "°F": [0, 3, 5, 10], "°C": [0, 2, 3, 5] };
+const DEFAULT_PRE_ALARM: Record<Unit, number> = { "°F": 5, "°C": 3 };
+const DEFAULT_RANGE_C: [number, number] = [fromUser(225, "°F"), fromUser(275, "°F")];
+const CUSTOM_TARGET_C = fromUser(160, "°F");
+const CUSTOM_REST = 5;
+
+/** Repeats an action while a button is held down: once at once, then faster. */
+class HoldRepeat {
+  private timer?: ReturnType<typeof setTimeout>;
+
+  start(action: () => void): void {
+    this.stop();
+    action();
+    let delay = 400;
+    const tick = () => {
+      action();
+      delay = Math.max(50, delay * 0.8);
+      this.timer = setTimeout(tick, delay);
+    };
+    this.timer = setTimeout(tick, delay);
+  }
+
+  stop(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+}
+
+/**
+ * The stepped setup of a cook: food, doneness, settings. `save` sends the
+ * command and rejects with an error message to keep the sheet open.
+ * Event: `close`.
+ */
+export class SetupSheet extends LitElement {
+  foods: Food[] = [];
+  unit: Unit = "°C";
+  probe = 1;
+  /** The running cook, when the sheet changes it. */
+  current: CookSettings | null = null;
+  save!: (message: StartCook) => Promise<void>;
+
+  private _step: Step = 1;
+  private _food: Food | null = null;
+  private _doneness: Doneness | null = null;
+  // In °C. A preset target stays exact until the user steps it.
+  private _target = CUSTOM_TARGET_C;
+  private _preAlarm = 0;
+  private _rangeOn = false;
+  private _rangeMin = DEFAULT_RANGE_C[0];
+  private _rangeMax = DEFAULT_RANGE_C[1];
+  private _rest = CUSTOM_REST;
+  private _label = "";
+  private _busy = false;
+  private _error = "";
+  private _hold = new HoldRepeat();
+
+  static override properties = {
+    foods: { attribute: false },
+    unit: { attribute: false },
+    probe: { attribute: false },
+    current: { attribute: false },
+    _step: { state: true },
+    _food: { state: true },
+    _doneness: { state: true },
+    _target: { state: true },
+    _preAlarm: { state: true },
+    _rangeOn: { state: true },
+    _rangeMin: { state: true },
+    _rangeMax: { state: true },
+    _rest: { state: true },
+    _label: { state: true },
+    _busy: { state: true },
+    _error: { state: true },
+  };
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    const s = this.current;
+    this._preAlarm = deltaFromUser(DEFAULT_PRE_ALARM[this.unit], this.unit);
+    if (!s) return;
+    this._step = 3;
+    this._food = this.foods.find((f) => f.id === s.food) ?? null;
+    this._doneness = this._food?.doneness.find((d) => d.id === s.doneness) ?? null;
+    this._target = s.target_c;
+    this._preAlarm = s.pre_alarm_c;
+    this._rangeOn = s.ambient_min_c !== null && s.ambient_max_c !== null;
+    if (s.ambient_min_c !== null) this._rangeMin = s.ambient_min_c;
+    if (s.ambient_max_c !== null) this._rangeMax = s.ambient_max_c;
+    this._rest = s.rest_minutes;
+    this._label = s.label;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._hold.stop();
+  }
+
+  private _pickFood(food: Food | null): void {
+    this._food = food;
+    this._doneness = null;
+    this._error = "";
+    if (!food) {
+      this._target = CUSTOM_TARGET_C;
+      this._rest = CUSTOM_REST;
+      this._step = 3;
+    } else if (food.doneness.length === 1) {
+      this._pickDoneness(food.doneness[0]);
+    } else {
+      this._step = 2;
+    }
+  }
+
+  private _pickDoneness(d: Doneness): void {
+    this._doneness = d;
+    this._target = d.target_c;
+    this._rest = this._food?.rest_minutes ?? CUSTOM_REST;
+    this._step = 3;
+  }
+
+  private _back(): void {
+    this._error = "";
+    if (this._step === 3 && this._food && this._food.doneness.length > 1) this._step = 2;
+    else this._step = 1;
+  }
+
+  /** Moves a temperature in °C by `n` steps of the user unit, on the step grid. */
+  private _nudge(c: number, n: number): number {
+    return fromUser(roundUser(toUser(c, this.unit), this.unit) + n * step(this.unit), this.unit);
+  }
+
+  private async _submit(): Promise<void> {
+    const message: StartCook = {
+      type: "inkbird_cook/start_cook",
+      probe: this.probe,
+      target_c: Math.round(this._target * 100) / 100,
+      label: this._label.trim(),
+      food: this._food?.id ?? "",
+      doneness: this._doneness?.id ?? "",
+      pre_alarm_c: Math.round(this._preAlarm * 100) / 100,
+      rest_minutes: this._rest,
+    };
+    if (this._rangeOn) {
+      message.ambient_min_c = Math.round(this._rangeMin * 100) / 100;
+      message.ambient_max_c = Math.round(this._rangeMax * 100) / 100;
+    }
+    this._busy = true;
+    this._error = "";
+    try {
+      await this.save(message);
+    } catch (err) {
+      this._error = String(err);
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  protected override render(): TemplateResult {
+    const titles = { 1: "Choose food", 2: this._food?.name ?? "Doneness", 3: this.current ? "Change cook" : "Settings" };
+    const canBack = this._step > 1 && !(this.current && this._step === 3);
+    return html`<div class="sheet" style="--c:${probeColor(this.probe)}">
+      <div class="top">
+        ${canBack
+          ? html`<button class="icon-btn" aria-label="Back" @click=${this._back}>${back}</button>`
+          : nothing}
+        <span class="badge">${this.probe}</span>
+        <h2>${titles[this._step]}</h2>
+        <button class="icon-btn close" aria-label="Close" @click=${() => this.dispatchEvent(new CustomEvent("close"))}>
+          ${close}
+        </button>
+      </div>
+      ${this._step === 1 ? this._foods() : this._step === 2 ? this._donenessStep() : this._settings()}
+    </div>`;
+  }
+
+  private _foods(): TemplateResult {
+    const groups = new Map<string, Food[]>();
+    for (const food of this.foods) groups.set(food.category, [...(groups.get(food.category) ?? []), food]);
+    return html`
+      ${[...groups].map(
+        ([category, foods]) => html`<h3>${category}</h3>
+          <div class="choices">
+            ${foods.map((f) => html`<button class="choice" @click=${() => this._pickFood(f)}>${f.name}</button>`)}
+          </div>`,
+      )}
+      <h3>Other</h3>
+      <div class="choices">
+        <button class="choice" @click=${() => this._pickFood(null)}>Custom</button>
+      </div>
+    `;
+  }
+
+  private _donenessStep(): TemplateResult {
+    return html`<div class="choices wide">
+      ${this._food!.doneness.map(
+        (d) => html`<button class="choice doneness" @click=${() => this._pickDoneness(d)}>
+          <span>${d.name}</span><span class="temp num">${formatTemp(d.target_c, this.unit)}°</span>
+        </button>`,
+      )}
+    </div>`;
+  }
+
+  private _stepper(label: string, value: string, change: (n: number) => void): TemplateResult {
+    const hold = (n: number) => ({
+      down: (e: PointerEvent) => {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        this._hold.start(() => change(n));
+      },
+      // A keyboard press is a click with detail 0; a pointer press already stepped.
+      click: (e: MouseEvent) => e.detail === 0 && change(n),
+    });
+    const stop = () => this._hold.stop();
+    const minusH = hold(-1);
+    const plusH = hold(1);
+    return html`<div class="stepper">
+      <button class="icon-btn" aria-label=${`Lower ${label}`} @pointerdown=${minusH.down} @pointerup=${stop}
+        @pointercancel=${stop} @lostpointercapture=${stop} @click=${minusH.click}>${minus}</button>
+      <span class="value num" aria-label=${label}>${value}</span>
+      <button class="icon-btn" aria-label=${`Raise ${label}`} @pointerdown=${plusH.down} @pointerup=${stop}
+        @pointercancel=${stop} @lostpointercapture=${stop} @click=${plusH.click}>${plus}</button>
+    </div>`;
+  }
+
+  private _settings(): TemplateResult {
+    const u = this.unit;
+    const pre = Math.round(deltaToUser(this._preAlarm, u) * 10) / 10;
+    const placeholder = this._food ? (this._doneness && this._food.doneness.length > 1 ? `${this._food.name} · ${this._doneness.name}` : this._food.name) : `Probe ${this.probe}`;
+    return html`<div class="settings">
+      <section class="row target">
+        <h3>Target</h3>
+        ${this._stepper("target", `${formatTemp(this._target, u)}°`, (n) => {
+          this._target = this._nudge(this._target, n);
+        })}
+      </section>
+      <section class="row">
+        <h3>Pre-alarm</h3>
+        <div class="chips">
+          ${PRE_ALARMS[u].map(
+            (v) => html`<button
+              class="chip ${Math.abs(pre - v) < 0.05 ? "on" : ""}"
+              @click=${() => (this._preAlarm = deltaFromUser(v, u))}
+            >
+              ${v === 0 ? "Off" : `${v}°`}
+            </button>`,
+          )}
+        </div>
+      </section>
+      <section class="row">
+        <h3>Grill range</h3>
+        <div class="chips">
+          <button class="chip ${this._rangeOn ? "" : "on"}" @click=${() => (this._rangeOn = false)}>Off</button>
+          <button class="chip ${this._rangeOn ? "on" : ""}" @click=${() => (this._rangeOn = true)}>On</button>
+        </div>
+      </section>
+      ${this._rangeOn
+        ? html`<section class="row range">
+            <h3>Low</h3>
+            ${this._stepper("grill low", `${formatTemp(this._rangeMin, u)}°`, (n) => {
+              this._rangeMin = Math.min(this._nudge(this._rangeMin, n), this._nudge(this._rangeMax, -1));
+            })}
+            <h3>High</h3>
+            ${this._stepper("grill high", `${formatTemp(this._rangeMax, u)}°`, (n) => {
+              this._rangeMax = Math.max(this._nudge(this._rangeMax, n), this._nudge(this._rangeMin, 1));
+            })}
+          </section>`
+        : nothing}
+      <section class="row">
+        <h3>Rest</h3>
+        ${this._stepper("rest minutes", `${this._rest} min`, (n) => {
+          this._rest = Math.min(Math.max(this._rest + n, 0), 240);
+        })}
+      </section>
+      <section class="row">
+        <h3>Label</h3>
+        <input
+          type="text"
+          maxlength="40"
+          .value=${this._label}
+          placeholder=${placeholder}
+          @input=${(e: Event) => (this._label = (e.target as HTMLInputElement).value)}
+        />
+      </section>
+      ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : nothing}
+      <button class="btn solid go" ?disabled=${this._busy} @click=${this._submit}>
+        ${this._busy ? "Saving…" : this.current ? "Save" : `Start cook · ${formatUser(toUser(this._target, u), u)}°`}
+      </button>
+    </div>`;
+  }
+
+  static override styles = [
+    shared,
+    css`
+      :host {
+        display: block;
+        container-type: inline-size;
+      }
+      .sheet {
+        padding: 16px;
+        border-radius: var(--ic-radius);
+        background: var(--ic-surface);
+        border: 1px solid var(--ic-line);
+        border-top: 4px solid var(--c);
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 8px;
+      }
+      h2 {
+        flex: 1;
+        margin: 0;
+        font-size: 24px;
+        font-weight: 700;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      h3 {
+        margin: 18px 0 10px;
+        font-size: 14px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--ic-muted);
+      }
+      .choices {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 10px;
+      }
+      .choices.wide {
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        margin-top: 16px;
+      }
+      .choice {
+        min-height: 64px;
+        padding: 10px 16px;
+        border-radius: 14px;
+        border: 1px solid var(--ic-line);
+        background: var(--ic-raised);
+        font-size: 18px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+      }
+      .choice:active,
+      .chip:active {
+        background: var(--ic-press);
+      }
+      .doneness {
+        min-height: 96px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 4px;
+      }
+      .doneness .temp {
+        font-size: 30px;
+        font-weight: 750;
+        color: var(--c);
+      }
+      .settings {
+        display: flex;
+        flex-direction: column;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px 16px;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--ic-line);
+      }
+      .row h3 {
+        margin: 0;
+        width: 120px;
+      }
+      .range h3 {
+        width: auto;
+      }
+      .stepper {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .stepper .value {
+        min-width: 110px;
+        text-align: center;
+        font-size: 28px;
+        font-weight: 700;
+      }
+      .target .stepper .value {
+        font-size: 40px;
+        min-width: 140px;
+        color: var(--c);
+      }
+      .stepper .icon-btn {
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .chip {
+        min-width: 72px;
+        min-height: 56px;
+        padding: 0 16px;
+        border-radius: 28px;
+        border: 1px solid var(--ic-line);
+        background: var(--ic-raised);
+        font-size: 18px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .chip.on {
+        background: var(--c);
+        color: #0b0c0f;
+        border-color: transparent;
+      }
+      input {
+        flex: 1;
+        min-width: 200px;
+        min-height: 56px;
+        padding: 0 16px;
+        border-radius: 14px;
+        border: 1px solid var(--ic-line);
+        background: var(--ic-bg);
+        color: var(--ic-fg);
+        font: inherit;
+        font-size: 18px;
+      }
+      input::placeholder {
+        color: var(--ic-faint);
+      }
+      .error {
+        margin-top: 12px;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: rgba(255, 75, 75, 0.15);
+        color: var(--ic-red);
+        font-weight: 600;
+      }
+      .go {
+        margin-top: 16px;
+        min-height: 64px;
+        font-size: 20px;
+      }
+      @container (max-width: 520px) {
+        .row h3 {
+          width: 100%;
+        }
+        .range h3 {
+          width: 100%;
+        }
+        .choices {
+          grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        }
+      }
+    `,
+  ];
+}
+
+customElements.define("inkbird-cook-setup", SetupSheet);

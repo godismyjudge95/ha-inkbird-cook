@@ -1,0 +1,318 @@
+{
+ "foods": [
+  {
+   "id": "beef_steak",
+   "name": "Steak",
+   "category": "Beef",
+   "rest_minutes": 10,
+   "doneness": [
+    {
+     "id": "rare",
+     "name": "Rare",
+     "target_c": 51.67
+    },
+    {
+     "id": "medium_rare",
+     "name": "Medium rare",
+     "target_c": 57.22
+    },
+    {
+     "id": "medium",
+     "name": "Medium",
+     "target_c": 62.78
+    },
+    {
+     "id": "medium_well",
+     "name": "Medium well",
+     "target_c": 65.56
+    },
+    {
+     "id": "well",
+     "name": "Well done",
+     "target_c": 71.11
+    }
+   ]
+  },
+  {
+   "id": "beef_roast",
+   "name": "Beef roast",
+   "category": "Beef",
+   "rest_minutes": 20,
+   "doneness": [
+    {
+     "id": "rare",
+     "name": "Rare",
+     "target_c": 48.89
+    },
+    {
+     "id": "medium_rare",
+     "name": "Medium rare",
+     "target_c": 54.44
+    },
+    {
+     "id": "medium",
+     "name": "Medium",
+     "target_c": 60.0
+    },
+    {
+     "id": "medium_well",
+     "name": "Medium well",
+     "target_c": 62.78
+    },
+    {
+     "id": "well",
+     "name": "Well done",
+     "target_c": 68.33
+    }
+   ]
+  },
+  {
+   "id": "beef_brisket",
+   "name": "Brisket",
+   "category": "Beef",
+   "rest_minutes": 60,
+   "doneness": [
+    {
+     "id": "sliced",
+     "name": "Sliced",
+     "target_c": 90.56
+    },
+    {
+     "id": "tender",
+     "name": "Probe tender",
+     "target_c": 95.0
+    }
+   ]
+  },
+  {
+   "id": "beef_ribs",
+   "name": "Beef ribs",
+   "category": "Beef",
+   "rest_minutes": 30,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Probe tender",
+     "target_c": 95.0
+    }
+   ]
+  },
+  {
+   "id": "beef_ground",
+   "name": "Burgers",
+   "category": "Beef",
+   "rest_minutes": 3,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Safe",
+     "target_c": 71.11
+    }
+   ]
+  },
+  {
+   "id": "pork_chop",
+   "name": "Pork chop",
+   "category": "Pork",
+   "rest_minutes": 5,
+   "doneness": [
+    {
+     "id": "medium",
+     "name": "Medium",
+     "target_c": 62.78
+    },
+    {
+     "id": "well",
+     "name": "Well done",
+     "target_c": 71.11
+    }
+   ]
+  },
+  {
+   "id": "pork_tenderloin",
+   "name": "Pork tenderloin",
+   "category": "Pork",
+   "rest_minutes": 5,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Done",
+     "target_c": 62.78
+    }
+   ]
+  },
+  {
+   "id": "pork_shoulder",
+   "name": "Pork shoulder",
+   "category": "Pork",
+   "rest_minutes": 60,
+   "doneness": [
+    {
+     "id": "sliced",
+     "name": "Sliced",
+     "target_c": 85.0
+    },
+    {
+     "id": "pulled",
+     "name": "Pulled",
+     "target_c": 95.0
+    }
+   ]
+  },
+  {
+   "id": "pork_ribs",
+   "name": "Pork ribs",
+   "category": "Pork",
+   "rest_minutes": 15,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Probe tender",
+     "target_c": 92.22
+    }
+   ]
+  },
+  {
+   "id": "sausage",
+   "name": "Sausage",
+   "category": "Pork",
+   "rest_minutes": 3,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Safe",
+     "target_c": 71.11
+    }
+   ]
+  },
+  {
+   "id": "chicken_breast",
+   "name": "Chicken breast",
+   "category": "Poultry",
+   "rest_minutes": 5,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Safe",
+     "target_c": 73.89
+    }
+   ]
+  },
+  {
+   "id": "chicken_thigh",
+   "name": "Chicken thighs",
+   "category": "Poultry",
+   "rest_minutes": 5,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Tender",
+     "target_c": 79.44
+    }
+   ]
+  },
+  {
+   "id": "chicken_whole",
+   "name": "Whole chicken",
+   "category": "Poultry",
+   "rest_minutes": 15,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Safe (breast)",
+     "target_c": 73.89
+    }
+   ]
+  },
+  {
+   "id": "turkey_breast",
+   "name": "Turkey breast",
+   "category": "Poultry",
+   "rest_minutes": 15,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Safe",
+     "target_c": 73.89
+    }
+   ]
+  },
+  {
+   "id": "turkey_whole",
+   "name": "Whole turkey",
+   "category": "Poultry",
+   "rest_minutes": 30,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Safe (breast)",
+     "target_c": 73.89
+    }
+   ]
+  },
+  {
+   "id": "lamb",
+   "name": "Lamb",
+   "category": "Lamb",
+   "rest_minutes": 10,
+   "doneness": [
+    {
+     "id": "rare",
+     "name": "Rare",
+     "target_c": 51.67
+    },
+    {
+     "id": "medium_rare",
+     "name": "Medium rare",
+     "target_c": 57.22
+    },
+    {
+     "id": "medium",
+     "name": "Medium",
+     "target_c": 62.78
+    },
+    {
+     "id": "medium_well",
+     "name": "Medium well",
+     "target_c": 65.56
+    },
+    {
+     "id": "well",
+     "name": "Well done",
+     "target_c": 71.11
+    }
+   ]
+  },
+  {
+   "id": "salmon",
+   "name": "Salmon",
+   "category": "Fish",
+   "rest_minutes": 3,
+   "doneness": [
+    {
+     "id": "medium",
+     "name": "Medium",
+     "target_c": 51.67
+    },
+    {
+     "id": "well",
+     "name": "Well done",
+     "target_c": 62.78
+    }
+   ]
+  },
+  {
+   "id": "fish",
+   "name": "White fish",
+   "category": "Fish",
+   "rest_minutes": 3,
+   "doneness": [
+    {
+     "id": "done",
+     "name": "Done",
+     "target_c": 62.78
+    }
+   ]
+  }
+ ]
+}

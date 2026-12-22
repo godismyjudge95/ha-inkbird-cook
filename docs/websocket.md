@@ -71,7 +71,7 @@ Each answers with a result. An error has one of these codes:
 | --- | --- | --- |
 | `inkbird_cook/presets` | none | `{foods: Food[]}` |
 | `inkbird_cook/history` | `probe` | `{samples: [t, food_c, ambient_c][]}` since the cook started, or the last 30 minutes when idle |
-| `inkbird_cook/start_cook` | `probe`, `target_c`, and optional `label`, `food`, `doneness`, `pre_alarm_c`, `ambient_min_c`, `ambient_max_c`, `rest_minutes` | `{}`. Starts a cook, or changes the settings of the running one without resetting its log |
+| `inkbird_cook/start_cook` | `probe`, `target_c`, and optional `label`, `food`, `doneness`, `pre_alarm_c`, `ambient_min_c`, `ambient_max_c`, `rest_minutes` | `{}`. Starts a cook, or changes the settings of the running one without resetting its log. The settings are replaced as a whole: a field not sent gets its default (`null` grill limits mean no limit) |
 | `inkbird_cook/stop_cook` | `probe` | `{}` |
 | `inkbird_cook/start_rest` | `probe` | `{}`. The meat is off the heat: start the rest timer |
 | `inkbird_cook/dismiss_alert` | optional `alert_id` | `{}`. Without `alert_id`, dismisses all |
