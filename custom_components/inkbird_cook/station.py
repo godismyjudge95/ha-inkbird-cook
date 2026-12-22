@@ -132,6 +132,7 @@ class Station:
         self._apply(state_dps)
 
     def _handle_dps(self, dps: dict[str, Any]) -> None:
+        _LOGGER.debug("Station data: %s", dps)
         if self._apply(dps):
             self._on_update()
 
