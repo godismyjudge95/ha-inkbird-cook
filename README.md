@@ -6,6 +6,7 @@ Home Assistant integration for the **Inkbird INT-14-BW** 4-probe meat thermomete
 
 - Reads the food and grill (ambient) temperature of each probe, the batteries, and whether each probe is in the dock.
 - Runs one cook per probe: target from a food and doneness preset (or your own), pre-alarm, grill range, and rest timer.
+- Ends a cook when its probe goes back into the station's dock for 10 seconds. The probe must have left the dock during the cook, so you can set a cook before you take the probe out.
 - Estimates when each cook reaches its target, from the rate of rise over the last 10 minutes.
 - Sends alerts to the card (banner and beeps), to phones (Home Assistant app), to speakers (text-to-speech), and writes the target to the station so it beeps by itself.
 - Logs a reading every 15 seconds for the graph. Cooks and logs survive a restart.

@@ -8,6 +8,7 @@ from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 import pytest
 from pytest_homeassistant_custom_component.common import async_mock_service
 
+from custom_components.inkbird_cook import hub as hub_module
 from custom_components.inkbird_cook.codec import ProbeStatus, ProbeTemps, Target
 from custom_components.inkbird_cook.cook import CookSettings
 from custom_components.inkbird_cook.hub import CookHub
@@ -193,3 +194,75 @@ async def test_unknown_dock_state_counts_as_connected(hass, ws, setup_entry) -> 
     assert probe["connected"] is True
     assert probe["charging"] is False
     assert probe["food_c"] == 21.0
+
+
+IN_DOCK = ProbeStatus(connected=True, charging=True)  # 0x03, read from the station
+OUT = ProbeStatus(connected=True, charging=False)  # 0x01
+WAKING = ProbeStatus(connected=False, charging=False)  # 0x00, for a second after waking
+
+
+class Clock:
+    """Stands in for the hub's `time` module."""
+
+    def __init__(self) -> None:
+        self.now = 1_000.0
+
+    def time(self) -> float:
+        return self.now
+
+
+async def _probe_1(hass, hub: CookHub, clock: Clock, status: ProbeStatus, seconds: float) -> None:
+    clock.now += seconds
+    hub.station.connected = True
+    hub.station.status = [status, *FOUR_IDLE[1:]]
+    hub.station.temps = [ProbeTemps(30.0, 30.0), *[ProbeTemps(None, None)] * 3]
+    hub.station._on_update()
+    await hass.async_block_till_done()
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(hub_module, "time", clock)
+    return clock
+
+
+async def test_docking_the_probe_ends_its_cook(
+    hass, setup_entry, station_writes: AsyncMock, clock: Clock
+) -> None:
+    hub: CookHub = setup_entry.runtime_data
+    await _probe_1(hass, hub, clock, IN_DOCK, 0)
+    await hub.start_cook(1, CookSettings(target_c=57.0))
+    # Set up while in the dock: the cook waits for the probe to come out.
+    await _probe_1(hass, hub, clock, IN_DOCK, 60)
+    assert hub.cooks[1].phase == "cooking"
+
+    await _probe_1(hass, hub, clock, OUT, 5)
+    await _probe_1(hass, hub, clock, IN_DOCK, 60)
+    await _probe_1(hass, hub, clock, IN_DOCK, 5)
+    assert hub.cooks[1].phase == "cooking"
+    await _probe_1(hass, hub, clock, IN_DOCK, 6)
+    assert hub.cooks[1].phase == "idle"
+    station_writes.assert_awaited_with(1, Target(high_c=None, low_c=None))
+
+
+async def test_a_short_touch_on_the_dock_keeps_the_cook(hass, setup_entry, clock: Clock) -> None:
+    hub: CookHub = setup_entry.runtime_data
+    await _probe_1(hass, hub, clock, OUT, 0)
+    await hub.start_cook(1, CookSettings(target_c=57.0))
+    await _probe_1(hass, hub, clock, IN_DOCK, 5)
+    await _probe_1(hass, hub, clock, OUT, 5)
+    await _probe_1(hass, hub, clock, IN_DOCK, 5)
+    assert hub.cooks[1].phase == "cooking"
+
+
+async def test_waking_station_does_not_count_as_leaving_the_dock(
+    hass, setup_entry, clock: Clock
+) -> None:
+    hub: CookHub = setup_entry.runtime_data
+    await _probe_1(hass, hub, clock, IN_DOCK, 0)
+    await hub.start_cook(1, CookSettings(target_c=57.0))
+    await _probe_1(hass, hub, clock, WAKING, 60)
+    await _probe_1(hass, hub, clock, IN_DOCK, 1)
+    await _probe_1(hass, hub, clock, IN_DOCK, 30)
+    assert hub.cooks[1].phase == "cooking"

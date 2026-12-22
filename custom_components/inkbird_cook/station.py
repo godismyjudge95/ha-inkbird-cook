@@ -72,6 +72,19 @@ class Station:
             return None, None, False
         return temps.food_c, temps.ambient_c, True
 
+    def docked(self, probe: int) -> bool | None:
+        """True in the dock, False out of it and reporting, None when not known.
+
+        A probe that has not reconnected yet (just after the station wakes) is
+        neither: it reports "not connected" for a moment while it sits in the dock.
+        """
+        status = self.status[probe - 1] if self.connected and self.status else None
+        if status is None:
+            return None
+        if status.charging:
+            return True
+        return False if status.connected else None
+
     async def run(self) -> None:
         """Keep a session open until cancelled."""
         delay = RETRY_MIN_SECONDS

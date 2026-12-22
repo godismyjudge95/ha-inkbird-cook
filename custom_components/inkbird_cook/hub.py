@@ -43,6 +43,8 @@ LOG_SAVE_SECONDS = 60
 ACTION_SAVE_DELAY_SECONDS = 1
 MAX_ACTIVE_ALERTS = 20
 IDLE_HISTORY_SECONDS = 30 * 60
+# A probe that left the dock during its cook and sits back in it this long ends the cook.
+DOCK_END_SECONDS = 10
 
 type CookConfigEntry = ConfigEntry[CookHub]
 
@@ -80,6 +82,9 @@ class CookHub:
         self._station_alarm: bool = options.get(CONF_STATION_ALARM, True)
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._log_saved_at = 0.0
+        # Probes seen out of the dock during their cook, and when they went back in.
+        self._left_dock: set[int] = set()
+        self._docked_at: dict[int, float] = {}
 
     async def async_start(self) -> None:
         """Restore the cooks and connect to the station."""
@@ -153,10 +158,36 @@ class CookHub:
         for probe, cook in self.cooks.items():
             food_c, ambient_c, in_use = self.station.probe_reading(probe)
             self._raise(cook.update(now, food_c, ambient_c, in_use))
+            self._watch_dock(probe, cook, now)
         if now - self._log_saved_at >= LOG_SAVE_SECONDS:
             self._log_saved_at = now
             self._store.async_delay_save(self._data_to_save, 0)
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
+
+    def _watch_dock(self, probe: int, cook: ProbeCook, now: float) -> None:
+        """Putting a probe back in the dock ends its cook."""
+        if cook.started_at is None:
+            self._left_dock.discard(probe)
+            self._docked_at.pop(probe, None)
+            return
+        docked = self.station.docked(probe)
+        if docked is False:
+            self._left_dock.add(probe)
+            self._docked_at.pop(probe, None)
+        elif docked and probe in self._left_dock:
+            if now - self._docked_at.setdefault(probe, now) >= DOCK_END_SECONDS:
+                self._left_dock.discard(probe)
+                del self._docked_at[probe]
+                self.entry.async_create_background_task(
+                    self.hass, self._end_docked_cook(probe), "inkbird_cook docked probe"
+                )
+
+    async def _end_docked_cook(self, probe: int) -> None:
+        _LOGGER.info("Probe %s is back in the dock, so its cook ends", probe)
+        try:
+            await self.stop_cook(probe)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Probe %s: %s", probe, err)
 
     def _raise(self, alerts: list[Alert]) -> None:
         for alert in alerts:
