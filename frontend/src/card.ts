@@ -1,5 +1,6 @@
 import { LitElement, type TemplateResult, css, html, nothing } from "lit";
 import { Beeper, alertBanner, alertStyles } from "./alarm";
+import { defineElement } from "./define";
 import "./detail-view";
 import { trackHeaderHeight } from "./ha-header";
 import type { HomeAssistant } from "./ha-types";
@@ -499,7 +500,7 @@ class InkbirdCookCard extends LitElement {
   ];
 }
 
-customElements.define("inkbird-cook-card", InkbirdCookCard);
+defineElement("inkbird-cook-card", InkbirdCookCard);
 
 const windowWithCards = window as Window & {
   customCards?: { type: string; name: string; description: string }[];

@@ -1,5 +1,6 @@
 import { LitElement, type PropertyValues, type TemplateResult, css, html, nothing } from "lit";
 import { chart } from "./chart";
+import { defineElement } from "./define";
 import { probeColor, probeTitle } from "./probe";
 import { shared } from "./styles";
 import { ambientLine, batteryLevel, probeGauge, status, tileStyles } from "./tile";
@@ -338,4 +339,4 @@ export class DetailView extends LitElement {
   ];
 }
 
-customElements.define("inkbird-cook-detail", DetailView);
+defineElement("inkbird-cook-detail", DetailView);

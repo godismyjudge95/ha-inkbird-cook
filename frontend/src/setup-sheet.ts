@@ -1,4 +1,5 @@
 import { LitElement, type TemplateResult, css, html, nothing } from "lit";
+import { defineElement } from "./define";
 import { probeColor } from "./probe";
 import { shared } from "./styles";
 import type { CookSettings, Doneness, Food, StartCook } from "./types";
@@ -549,4 +550,4 @@ export class SetupSheet extends LitElement {
   ];
 }
 
-customElements.define("inkbird-cook-setup", SetupSheet);
+defineElement("inkbird-cook-setup", SetupSheet);
