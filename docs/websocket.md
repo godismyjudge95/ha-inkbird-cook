@@ -65,7 +65,7 @@ Each answers with a result. An error has one of these codes:
 
 - `not_found`: no such alert, or the integration is not set up.
 - `invalid`: bad values.
-- `station_alarm`: from `start_cook` and `stop_cook` only. The cook change is saved, but writing the alarm to the station failed (for example, the station is asleep). Show the message; do not retry the cook change.
+- `station_alarm`: from `start_cook` and `stop_cook` only. The cook change is saved and a snapshot with it is sent, but writing the alarm to the station failed (for example, the station is asleep). The integration writes the alarm when the station connects again. Show the message; do not retry the cook change.
 
 | Command | Fields | Result |
 | --- | --- | --- |

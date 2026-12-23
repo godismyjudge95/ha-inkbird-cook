@@ -48,6 +48,11 @@ export function isActive(p: ProbeView): boolean {
   return p.phase !== "idle";
 }
 
+/** A new cook needs the probe out of the dock and in range. */
+export function canStart(p: ProbeView): boolean {
+  return p.connected && !p.charging;
+}
+
 /** The code and message of an error from `callWS`. */
 export function wsError(err: unknown): { code: string; message: string } {
   if (err && typeof err === "object") {

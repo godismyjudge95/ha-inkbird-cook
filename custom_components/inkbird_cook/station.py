@@ -38,6 +38,9 @@ WAKE_RETRY_SECONDS = 3
 # Backoff for other failures, such as a wrong key or a link that drops.
 RETRY_MIN_SECONDS = 5
 RETRY_MAX_SECONDS = 30
+# Failures of the network or the station. Any other exception is a bug, logged with its
+# traceback; the link still reconnects, so one bad frame does not stop it until a reload.
+LINK_ERRORS = (TuyaError, OSError, TimeoutError)
 
 
 class Station:
@@ -96,8 +99,8 @@ class Station:
                 await client.close()
                 await asyncio.sleep(WAKE_RETRY_SECONDS)
                 continue
-            except (TuyaError, OSError, TimeoutError) as err:
-                _LOGGER.debug("Station handshake failed: %s", err)
+            except Exception as err:
+                _log_failure("Station handshake failed", err, _LOGGER.debug)
                 await client.close()
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, RETRY_MAX_SECONDS)
@@ -109,9 +112,10 @@ class Station:
                 async with asyncio.TaskGroup() as group:
                     group.create_task(client.read_forever(self._handle_dps))
                     group.create_task(self._poll(client))
-            except* (TuyaError, OSError, TimeoutError) as errors:
-                log = _LOGGER.warning if self.connected else _LOGGER.debug
-                log("Station link failed: %s", errors.exceptions[0])
+            except* Exception as errors:
+                level = _LOGGER.warning if self.connected else _LOGGER.debug
+                for err in errors.exceptions:
+                    _log_failure("Station link failed", err, level)
             finally:
                 self._client = None
                 await client.close()
@@ -147,7 +151,7 @@ class Station:
     def _handle_dps(self, dps: dict[str, Any]) -> None:
         _LOGGER.debug("Station data: %s", dps)
         if self._apply(dps):
-            self._on_update()
+            self._notify()
 
     def _apply(self, dps: dict[str, Any]) -> bool:
         changed = False
@@ -166,4 +170,18 @@ class Station:
             self.connected = connected
             if connected:
                 _LOGGER.info("Connected to the station at %s", self._host)
+            self._notify()
+
+    def _notify(self) -> None:
+        """Tell the hub. A bug there is logged and does not drop a working link."""
+        try:
             self._on_update()
+        except Exception:
+            _LOGGER.exception("Error while handling station data")
+
+
+def _log_failure(message: str, err: BaseException, level: Callable[..., None]) -> None:
+    if isinstance(err, LINK_ERRORS):
+        level("%s: %s", message, err)
+    else:
+        _LOGGER.error("%s: %r", message, err, exc_info=err)

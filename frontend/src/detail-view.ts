@@ -1,7 +1,7 @@
-import { LitElement, type PropertyValues, type TemplateResult, css, html, nothing } from "lit";
+import { LitElement, type PropertyValues, type SVGTemplateResult, type TemplateResult, css, html, nothing } from "lit";
 import { chart } from "./chart";
 import { defineElement } from "./define";
-import { probeColor, probeTitle } from "./probe";
+import { canStart, probeColor, probeTitle } from "./probe";
 import { shared } from "./styles";
 import { ambientLine, batteryLevel, probeGauge, status, tileStyles } from "./tile";
 import { clock, countdown, duration } from "./time";
@@ -15,7 +15,12 @@ export class DetailView extends LitElement {
   history: Sample[] | undefined;
   unit: Unit = "°C";
   now = 0;
+  /** Commands on their way: their buttons wait. */
+  busy = { rest: false, stop: false };
   private _confirmStop = false;
+  // The graph, drawn again only when its log, size, unit or lines change: not on each clock tick.
+  private _chart: SVGTemplateResult | typeof nothing = nothing;
+  private _chartKey = "";
   // The chart box gets its size from CSS; the chart is drawn at that size.
   private _size = { width: 0, height: 0 };
   private _observer = new ResizeObserver(([entry]) => {
@@ -30,6 +35,7 @@ export class DetailView extends LitElement {
     history: { attribute: false },
     unit: { attribute: false },
     now: { attribute: false },
+    busy: { attribute: false },
     _confirmStop: { state: true },
     _size: { state: true },
   };
@@ -44,7 +50,27 @@ export class DetailView extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    if (changed.has("probe") && this.probe.phase === "idle") this._confirmStop = false;
+    // The question is about one cook: it ends when that cook ends here or elsewhere.
+    if (changed.has("probe") && (this.probe.phase === "idle" || changed.get("probe")?.started_at !== this.probe.started_at)) {
+      this._confirmStop = false;
+    }
+    const s = this.probe.settings;
+    const key = [this._size.width, this._size.height, this.unit, s?.target_c, s?.ambient_min_c, s?.ambient_max_c].join();
+    if (changed.has("history") || key !== this._chartKey) {
+      this._chartKey = key;
+      this._chart = this._size.width
+        ? chart({
+            width: this._size.width,
+            height: this._size.height,
+            samples: this.history ?? [],
+            unit: this.unit,
+            color: probeColor(this.probe.probe),
+            target: s?.target_c ?? null,
+            rangeMin: s?.ambient_min_c ?? null,
+            rangeMax: s?.ambient_max_c ?? null,
+          })
+        : nothing;
+    }
   }
 
   private _emit(name: string): void {
@@ -73,18 +99,7 @@ export class DetailView extends LitElement {
         <div class="right">
           <div class="section">Temperature</div>
           <div class="chart-box">
-            ${this._size.width
-              ? chart({
-                  width: this._size.width,
-                  height: this._size.height,
-                  samples: this.history ?? [],
-                  unit: this.unit,
-                  color: probeColor(p.probe),
-                  target: s?.target_c ?? null,
-                  rangeMin: s?.ambient_min_c ?? null,
-                  rangeMax: s?.ambient_max_c ?? null,
-                })
-              : nothing}
+            ${this._chart}
             ${this.history === undefined ? html`<div class="chart-note">Loading…</div>` : nothing}
             ${this.history?.length === 0 ? html`<div class="chart-note">No readings yet</div>` : nothing}
           </div>
@@ -128,21 +143,21 @@ export class DetailView extends LitElement {
 
   private _actions(p: ProbeView): TemplateResult {
     if (p.phase === "idle") {
-      return html`<button class="pill primary" ?disabled=${p.charging || !p.connected} @click=${() => this._emit("edit")}>
+      return html`<button class="pill primary" ?disabled=${!canStart(p)} @click=${() => this._emit("edit")}>
         <ha-icon icon="mdi:plus"></ha-icon>Set cook
       </button>`;
     }
     if (this._confirmStop) {
       return html`<span class="confirm">Stop this cook?</span>
         <button class="pill" @click=${() => (this._confirmStop = false)}>Keep cooking</button>
-        <button class="pill danger" @click=${() => this._emit("stop")}>
-          <ha-icon icon="mdi:stop"></ha-icon>Stop cook
+        <button class="pill danger" ?disabled=${this.busy.stop} @click=${() => this._emit("stop")}>
+          <ha-icon icon="mdi:stop"></ha-icon>${this.busy.stop ? "Stopping…" : "Stop cook"}
         </button>`;
     }
     const canRest = p.phase === "cooking" || p.phase === "almost" || p.phase === "ready";
     return html`
       ${canRest
-        ? html`<button class="pill primary" @click=${() => this._emit("rest")}>
+        ? html`<button class="pill primary" ?disabled=${this.busy.rest} @click=${() => this._emit("rest")}>
             <ha-icon icon="mdi:timer-sand"></ha-icon>Start rest
           </button>`
         : nothing}

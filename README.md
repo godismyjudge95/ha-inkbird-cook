@@ -141,6 +141,8 @@ or has no signal.
 - `station.py`: connects, polls every 5 seconds, sends a heartbeat, and
   reconnects. An asleep station refuses connections, so the integration tries
   again every 3 seconds and finds the station within seconds of waking.
+- A station alarm that cannot be written while the station sleeps is written
+  when it wakes. The integration clears only the alarms that it set.
 - The station sends battery and dock state only when they change, so the
   integration saves them and restores them after a restart.
 
@@ -182,6 +184,15 @@ bun run build   # writes custom_components/inkbird_cook/frontend/inkbird-cook-ca
 
 `frontend/sim/` is a quick preview of the card with made-up data: run
 `bun run sim:build`, then open `frontend/sim/index.html`.
+
+`bun run sim:buttons` presses every control of the card in that preview, at
+tablet and phone sizes, and checks the message each one sends and what the card
+shows. It fails when a control in `src/` has no check. `bun run sim:perf`
+measures render cost, first render, bundle size and tap response. Both need
+[agent-browser](https://github.com/vercel-labs/agent-browser).
+
+`scripts/bench_hub.py` measures the hub: one update, one snapshot, and the time
+from a station frame or a card command to the card's update.
 
 To test everything together without a thermometer, run the
 [simulator](sim/README.md): a fake station that speaks Tuya 3.5, a real Home

@@ -14,6 +14,8 @@ export interface BannerActions {
   dismiss(alert: AlertView): void;
   startRest(alert: AlertView): void;
   dismissAll(): void;
+  /** A command for this alert is on its way: its buttons wait. */
+  busy(alert: AlertView | null): boolean;
 }
 
 const KINDS: Record<AlertKind, { title: string; icon: string }> = {
@@ -28,8 +30,9 @@ const KINDS: Record<AlertKind, { title: string; icon: string }> = {
 export function alertBanner(alerts: AlertView[], actions: BannerActions): TemplateResult | typeof nothing {
   if (!alerts.length) return nothing;
   return html`<section class="alerts" role="alert">
-    ${alerts.map(
-      (alert) => html`<div class="alert ${alertTone(alert.kind)}">
+    ${alerts.map((alert) => {
+      const busy = actions.busy(alert);
+      return html`<div class="alert ${alertTone(alert.kind)}">
         <span class="alert-icon"><ha-icon icon=${KINDS[alert.kind].icon}></ha-icon></span>
         <div class="alert-text">
           <div class="alert-title">
@@ -39,16 +42,18 @@ export function alertBanner(alerts: AlertView[], actions: BannerActions): Templa
         </div>
         <span class="alert-actions">
           ${alert.kind === "target"
-            ? html`<button class="pill primary" @click=${() => actions.startRest(alert)}>
+            ? html`<button class="pill primary" ?disabled=${busy} @click=${() => actions.startRest(alert)}>
                 <ha-icon icon="mdi:timer-sand"></ha-icon>Start rest
               </button>`
             : nothing}
-          <button class="pill" @click=${() => actions.dismiss(alert)}>Dismiss</button>
+          <button class="pill" ?disabled=${busy} @click=${() => actions.dismiss(alert)}>Dismiss</button>
         </span>
-      </div>`,
-    )}
+      </div>`;
+    })}
     ${alerts.length > 1
-      ? html`<div class="alert-all"><button class="pill" @click=${actions.dismissAll}>Dismiss all</button></div>`
+      ? html`<div class="alert-all">
+          <button class="pill" ?disabled=${actions.busy(null)} @click=${actions.dismissAll}>Dismiss all</button>
+        </div>`
       : nothing}
   </section>`;
 }

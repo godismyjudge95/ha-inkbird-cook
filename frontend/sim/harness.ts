@@ -4,7 +4,12 @@
 // ?w=1280&h=672 to frame the card area of a screen (the view scrolls inside
 // it; set the browser to w × h+56, plus 256 px with ?sidebar=1),
 // ?stationfail=1 to fail the station alarm on start_cook, ?offline=1 for an
-// asleep station with all probes in the dock.
+// asleep station with all probes in the dock, ?latency=N for the round trip
+// of each command in ms (80 by default), ?perf=1 for 4 cooks with 12 h of
+// samples each.
+//
+// For scripts (sim/buttons.ts), `window.sim` records every command the card
+// sends and lets a script change the station and push a snapshot.
 
 import "./icons";
 import "../src/card";
@@ -128,6 +133,25 @@ let alerts: AlertView[] = [
 ];
 
 const listeners = new Set<(s: Snapshot) => void>();
+let connected = !params.has("offline");
+if (params.has("perf")) {
+  alerts = [];
+  for (const p of probes) {
+    history[p.probe] = rise(f(40), f(200), 12 * 60, f(250), 0.5);
+    const last = history[p.probe].at(-1)!;
+    Object.assign(p, {
+      ...empty,
+      phase: "cooking",
+      charging: false,
+      food_c: last[1],
+      ambient_c: last[2],
+      settings: { ...probes[0].settings!, ambient_min_c: f(225), ambient_max_c: f(275) },
+      started_at: history[p.probe][0][0],
+      eta: now + 30 * 60,
+      sample: last,
+    });
+  }
+}
 if (params.has("offline")) {
   alerts = [];
   for (const p of probes) {
@@ -136,18 +160,58 @@ if (params.has("offline")) {
   }
 }
 
-function publish(): void {
-  const snapshot: Snapshot = {
-    connected: !params.has("offline"),
-    station_battery: 97,
-    probes: structuredClone(probes),
-    alerts: [...alerts],
-  };
-  for (const l of listeners) l(snapshot);
+function snapshot(): Snapshot {
+  return { connected, station_battery: 97, probes: structuredClone(probes), alerts: structuredClone(alerts) };
 }
 
+function publish(): void {
+  const s = snapshot();
+  for (const l of listeners) l(s);
+}
+
+/** One command the card sent: when, what, and how the fake server answered. */
+interface Call {
+  at: number;
+  message: Record<string, unknown>;
+  answeredAt?: number;
+  error?: { code: string; message: string };
+}
+
+const calls: Call[] = [];
+let latency = Number(params.get("latency") ?? 80);
+/** One-shot errors by command type, for scripts. */
+const failNext = new Map<string, { code: string; message: string }>();
+if (params.has("stationfail")) failNext.set("inkbird_cook/start_cook", { code: "station_alarm", message: "Saved, but the station did not take the alarm. It may be asleep." });
+
 async function callWS<T>(message: Record<string, unknown>): Promise<T> {
-  await new Promise((r) => setTimeout(r, 80));
+  const call: Call = { at: performance.now(), message: structuredClone(message) };
+  calls.push(call);
+  await new Promise((r) => setTimeout(r, latency));
+  try {
+    const result = await serve<T>(message);
+    call.answeredAt = performance.now();
+    return result;
+  } catch (err) {
+    call.answeredAt = performance.now();
+    call.error = err as Call["error"];
+    throw err;
+  }
+}
+
+// The commands as the integration answers them (custom_components/inkbird_cook/websocket.py).
+async function serve<T>(message: Record<string, unknown>): Promise<T> {
+  const failure = failNext.get(String(message.type));
+  // station_alarm: the change is saved; only writing the station's alarm failed.
+  if (failure) {
+    if (!params.has("stationfail")) failNext.delete(String(message.type));
+    if (failure.code !== "station_alarm") throw failure;
+    await apply(message);
+    throw failure;
+  }
+  return apply(message);
+}
+
+async function apply<T>(message: Record<string, unknown>): Promise<T> {
   const probe = probes.find((p) => p.probe === message.probe);
   switch (message.type) {
     case "inkbird_cook/presets":
@@ -157,6 +221,9 @@ async function callWS<T>(message: Record<string, unknown>): Promise<T> {
     case "inkbird_cook/start_cook": {
       const m = message as unknown as StartCook;
       if (!probe) throw { code: "not_found", message: "No such probe." };
+      if (m.ambient_min_c !== undefined && m.ambient_max_c !== undefined && m.ambient_min_c >= m.ambient_max_c) {
+        throw { code: "invalid", message: "The grill minimum must be below the maximum" };
+      }
       probe.settings = {
         target_c: m.target_c,
         label: m.label ?? "",
@@ -167,26 +234,32 @@ async function callWS<T>(message: Record<string, unknown>): Promise<T> {
         ambient_max_c: m.ambient_max_c ?? null,
         rest_minutes: m.rest_minutes ?? 0,
       };
-      if (probe.phase === "idle") {
-        probe.phase = "cooking";
-        probe.started_at = Math.floor(Date.now() / 1000);
+      if (probe.phase === "idle" || probe.phase === "done") {
+        Object.assign(probe, { ...empty, phase: "cooking", started_at: Math.floor(Date.now() / 1000) });
       }
       publish();
-      if (params.has("stationfail")) throw { code: "station_alarm", message: "Saved, but the station did not take the alarm. It may be asleep." };
       return {} as T;
     }
     case "inkbird_cook/stop_cook":
       if (probe) Object.assign(probe, { ...empty, phase: "idle", settings: null, started_at: null });
+      alerts = alerts.filter((a) => a.probe !== message.probe);
       publish();
       return {} as T;
-    case "inkbird_cook/start_rest":
-      if (probe) Object.assign(probe, { phase: "resting", rest_started_at: now, rest_ends_at: now + (probe.settings?.rest_minutes ?? 0) * 60 });
+    case "inkbird_cook/start_rest": {
+      const t = Math.floor(Date.now() / 1000);
+      if (probe && ["cooking", "almost", "ready"].includes(probe.phase)) {
+        Object.assign(probe, { phase: "resting", rest_started_at: t, rest_ends_at: t + (probe.settings?.rest_minutes ?? 0) * 60, peak_c: null });
+      }
       publish();
       return {} as T;
-    case "inkbird_cook/dismiss_alert":
-      alerts = message.alert_id ? alerts.filter((a) => a.id !== message.alert_id) : [];
+    }
+    case "inkbird_cook/dismiss_alert": {
+      const kept = message.alert_id ? alerts.filter((a) => a.id !== message.alert_id) : [];
+      if (message.alert_id && kept.length === alerts.length) throw { code: "not_found", message: "No such alert" };
+      alerts = kept;
       publish();
       return {} as T;
+    }
   }
   throw { code: "unknown_command", message: "Unknown command." };
 }
@@ -230,6 +303,48 @@ if (params.has("w") && params.has("h")) {
   const scroller = document.body.classList.contains("framed") ? view : document.documentElement;
   return { x: scroller.scrollWidth - scroller.clientWidth, y: scroller.scrollHeight - scroller.clientHeight };
 };
+
+// A new 15 s sample on every probe with a reading, then a snapshot: what the
+// integration sends each time it logs.
+function tick(): void {
+  for (const p of probes) {
+    if (p.food_c === null && p.ambient_c === null) continue;
+    const last = p.sample?.[0] ?? Math.floor(Date.now() / 1000) - 15;
+    p.sample = [last + 15, p.food_c, p.ambient_c];
+    (history[p.probe] ??= []).push(p.sample);
+  }
+  publish();
+}
+
+const sim = {
+  calls,
+  probes,
+  get alerts() {
+    return alerts;
+  },
+  set alerts(value: AlertView[]) {
+    alerts = value;
+  },
+  get connected() {
+    return connected;
+  },
+  set connected(value: boolean) {
+    connected = value;
+  },
+  get latency() {
+    return latency;
+  },
+  set latency(ms: number) {
+    latency = ms;
+  },
+  failNext,
+  snapshot,
+  publish,
+  tick,
+  card,
+  hass,
+};
+(window as unknown as { sim: typeof sim }).sim = sim;
 
 // Opens a view through the card's own tiles, as a tap would.
 async function openFromUrl(): Promise<void> {

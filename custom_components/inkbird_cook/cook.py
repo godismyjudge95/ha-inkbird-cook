@@ -59,6 +59,24 @@ class CookSettings:
     ambient_max_c: float | None = None
     rest_minutes: int = 0
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CookSettings:
+        """Parse saved settings. Raises KeyError, TypeError or ValueError when damaged."""
+        return cls(
+            target_c=float(data["target_c"]),
+            label=str(data.get("label", "")),
+            food=str(data.get("food", "")),
+            doneness=str(data.get("doneness", "")),
+            pre_alarm_c=float(data.get("pre_alarm_c", 0.0)),
+            ambient_min_c=_optional_float(data.get("ambient_min_c")),
+            ambient_max_c=_optional_float(data.get("ambient_max_c")),
+            rest_minutes=int(data.get("rest_minutes", 0)),
+        )
+
+
+def _optional_float(value: Any) -> float | None:
+    return None if value is None else float(value)
+
 
 @dataclass(frozen=True, slots=True)
 class Alert:
@@ -218,6 +236,18 @@ class ProbeCook:
 
     # -- derived values ------------------------------------------------------------
 
+    def next_check_at(self) -> float | None:
+        """When the cook changes with no new reading: the rest ends, or the probe is lost."""
+        if self.phase == Phase.RESTING:
+            return self.rest_ends_at
+        if (
+            self.phase in ACTIVE_PHASES
+            and self.last_food_at is not None
+            and AlertKind.PROBE_LOST not in self.fired
+        ):
+            return self.last_food_at + PROBE_LOST_SECONDS
+        return None
+
     @property
     def rest_ends_at(self) -> float | None:
         """When the rest ends."""
@@ -230,9 +260,14 @@ class ProbeCook:
         settings = self.settings
         if settings is None or self.phase not in (Phase.COOKING, Phase.ALMOST):
             return None
-        points = [
-            (t, c) for t, c, _ in self.history if c is not None and now - t <= ETA_WINDOW_SECONDS
-        ]
+        # The log is in time order, so read back from the newest sample to the window start.
+        points: list[tuple[float, float]] = []
+        for t, c, _ in reversed(self.history):
+            if now - t > ETA_WINDOW_SECONDS:
+                break
+            if c is not None:
+                points.append((t, c))
+        points.reverse()
         if len(points) < 4 or points[-1][0] - points[0][0] < ETA_MIN_SPAN_SECONDS:
             return None
         mean_t = sum(t for t, _ in points) / len(points)
@@ -267,21 +302,31 @@ class ProbeCook:
         }
 
     @classmethod
-    def from_dict(cls, probe: int, data: dict[str, Any]) -> ProbeCook:
-        """Restore a cook saved by `to_dict`."""
+    def from_dict(cls, probe: int, data: dict[str, Any], now: float) -> ProbeCook:
+        """Restore a cook saved by `to_dict`. Raises KeyError, TypeError or ValueError
+        when the saved data is damaged. Keys missing from older files take their defaults.
+        """
         cook = cls(probe)
         settings = data.get("settings")
-        cook.settings = CookSettings(**settings) if settings else None
+        cook.settings = CookSettings.from_dict(settings) if settings else None
         cook.phase = Phase(data.get("phase", Phase.IDLE))
-        cook.started_at = data.get("started_at")
-        cook.ready_at = data.get("ready_at")
-        cook.rest_started_at = data.get("rest_started_at")
-        cook.peak_c = data.get("peak_c")
+        cook.started_at = _optional_float(data.get("started_at"))
+        cook.ready_at = _optional_float(data.get("ready_at"))
+        cook.rest_started_at = _optional_float(data.get("rest_started_at"))
+        cook.peak_c = _optional_float(data.get("peak_c"))
         cook.fired = {AlertKind(kind) for kind in data.get("fired", [])}
         cook.ambient_reached_min = bool(data.get("ambient_reached_min"))
-        cook.history.extend(tuple(sample) for sample in data.get("history", []))
+        cook.history.extend(
+            (float(t), _optional_float(food_c), _optional_float(ambient_c))
+            for t, food_c, ambient_c in data.get("history", [])
+        )
         if cook.settings is None:
             cook.phase = Phase.IDLE
-        # Time while Home Assistant was down does not count as a lost probe.
-        cook.last_food_at = None
+        if cook.phase != Phase.IDLE and cook.started_at is None:
+            cook.started_at = now
+        if cook.phase == Phase.RESTING and cook.rest_started_at is None:
+            cook.rest_started_at = now
+        # Time while Home Assistant was down does not count as a lost probe: the clock
+        # for a lost probe starts again now.
+        cook.last_food_at = now if cook.phase in ACTIVE_PHASES else None
         return cook

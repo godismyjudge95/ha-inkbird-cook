@@ -1,6 +1,6 @@
 import { type TemplateResult, css, html, nothing } from "lit";
 import { gauge } from "./gauge";
-import { batteryIcon, probeColor, probeTitle, startTemp } from "./probe";
+import { batteryIcon, canStart, probeColor, probeTitle, startTemp } from "./probe";
 import { countdown, etaText } from "./time";
 import type { Food, ProbeView, Sample } from "./types";
 import { type Unit, formatTemp } from "./units";
@@ -103,8 +103,14 @@ export function probeGauge(p: ProbeView, ctx: Pick<TileContext, "unit" | "histor
 export function tile(p: ProbeView, ctx: TileContext): TemplateResult {
   const st = status(p, ctx.now, ctx.unit);
   const cooking = p.phase !== "idle";
-  const canCook = !cooking && p.connected && !p.charging;
+  const canCook = !cooking && canStart(p);
   const open = () => ctx.open(p.probe);
+  // Keys on the tile itself: Enter on its Set cook button is that button's click.
+  const key = (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    open();
+  };
   return html`<div
     class="tile ${p.phase}"
     style="--c:${probeColor(p.probe)}"
@@ -112,7 +118,7 @@ export function tile(p: ProbeView, ctx: TileContext): TemplateResult {
     tabindex="0"
     aria-label=${`Probe ${p.probe} details`}
     @click=${open}
-    @keydown=${(e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && open()}
+    @keydown=${key}
   >
     <div class="tile-head">
       <span class="badge">${p.probe}</span>

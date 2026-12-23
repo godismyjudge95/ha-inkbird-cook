@@ -57,6 +57,8 @@ export class SetupSheet extends LitElement {
   probe = 1;
   /** The running cook, when the sheet changes it. */
   current: CookSettings | null = null;
+  /** Why the cook cannot start now (the probe is in the dock), or "". */
+  blocked = "";
   save!: (message: StartCook) => Promise<void>;
 
   private _step: Step = 1;
@@ -79,6 +81,7 @@ export class SetupSheet extends LitElement {
     unit: { attribute: false },
     probe: { attribute: false },
     current: { attribute: false },
+    blocked: { attribute: false },
     _step: { state: true },
     _food: { state: true },
     _doneness: { state: true },
@@ -305,7 +308,8 @@ export class SetupSheet extends LitElement {
       </div>
       <div class="footer">
         ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : nothing}
-        <button class="pill primary go" ?disabled=${this._busy} @click=${this._submit}>
+        ${this.blocked ? html`<div class="note" role="status">${this.blocked}</div>` : nothing}
+        <button class="pill primary go" ?disabled=${this._busy || this.blocked !== ""} @click=${this._submit}>
           ${this._busy ? "Saving…" : this.current ? "Save" : `Start cook · ${formatUser(toUser(this._target, u), u)}°`}
         </button>
       </div>`;
@@ -495,6 +499,14 @@ export class SetupSheet extends LitElement {
         border-radius: 12px;
         background: rgba(255, 75, 75, 0.15);
         color: var(--ic-red);
+        font-weight: 600;
+      }
+      .note {
+        margin-bottom: 12px;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: rgba(255, 176, 32, 0.12);
+        color: var(--ic-amber);
         font-weight: 600;
       }
       .go {

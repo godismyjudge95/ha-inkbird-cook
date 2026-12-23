@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 import logging
@@ -11,11 +12,15 @@ import uuid
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .alerting import AlertSender, alert_message
 from .codec import PROBE_COUNT, Target
@@ -36,7 +41,7 @@ from .tuya import TuyaError
 
 _LOGGER = logging.getLogger(__name__)
 
-# Checks rest timers and lost probes when no readings arrive.
+# Logs a sample when no readings arrive. Rest ends and lost probes have their own timer.
 TICK = timedelta(seconds=10)
 # The store restarts its delay on each call, so readings save at most this often.
 LOG_SAVE_SECONDS = 60
@@ -85,20 +90,47 @@ class CookHub:
         # Probes seen out of the dock during their cook, and when they went back in.
         self._left_dock: set[int] = set()
         self._docked_at: dict[int, float] = {}
+        # The alarms this integration has written to the station, saved with the cooks.
+        # A probe not in here has no alarm of ours, so a target set on the station is kept.
+        self._alarms_written: dict[int, Target] = {}
+        self._alarm_lock = asyncio.Lock()
+        # The timer for the next change that needs no reading: a rest end or a lost probe.
+        self._due_at: float | None = None
+        self._cancel_due: CALLBACK_TYPE | None = None
 
     async def async_start(self) -> None:
         """Restore the cooks and connect to the station."""
-        stored = await self._store.async_load() or {}
-        for key, data in stored.get("probes", {}).items():
-            probe = int(key)
-            if probe in self.cooks:
-                self.cooks[probe] = ProbeCook.from_dict(probe, data)
-        self.station.restore(stored.get("station_dps", {}))
+        self._restore(await self._store.async_load() or {})
         self.entry.async_create_background_task(
             self.hass, self.station.run(), "inkbird_cook station link"
         )
         self.entry.async_on_unload(async_track_time_interval(self.hass, self._tick, TICK))
+        self.entry.async_on_unload(self._cancel_due_timer)
         self.entry.async_on_unload(self._save_now)
+        self._schedule_due()
+
+    def _restore(self, stored: dict[str, Any]) -> None:
+        """Load the saved cooks. A damaged part is logged and starts empty."""
+        now = time.time()
+        for key, data in dict(stored.get("probes") or {}).items():
+            try:
+                probe = int(key)
+                if probe in self.cooks:
+                    self.cooks[probe] = ProbeCook.from_dict(probe, data, now)
+            except (KeyError, TypeError, ValueError) as err:
+                _LOGGER.warning("Saved cook of probe %s is damaged, so it is reset: %r", key, err)
+        try:
+            for key, (high_c, low_c) in dict(stored.get("station_alarms") or {}).items():
+                self._alarms_written[int(key)] = Target(
+                    high_c=None if high_c is None else float(high_c),
+                    low_c=None if low_c is None else float(low_c),
+                )
+        except (TypeError, ValueError) as err:
+            _LOGGER.warning("The saved station alarms are damaged: %r", err)
+            self._alarms_written.clear()
+        station_dps = stored.get("station_dps")
+        if isinstance(station_dps, dict):
+            self.station.restore(station_dps)
 
     # -- user actions --------------------------------------------------------------
 
@@ -106,16 +138,19 @@ class CookHub:
         """Start a cook, or change the running one."""
         cook = self.cooks[probe]
         food_c, _, _ = self.station.probe_reading(probe)
-        self._raise(cook.start(settings, time.time(), food_c))
-        await self._write_station_target(probe, Target(high_c=settings.target_c, low_c=None))
+        now = time.time()
+        self._raise(cook.start(settings, now, food_c))
+        # A probe already out of the dock has left it for this cook.
+        self._watch_dock(probe, cook, now)
         self._changed()
+        await self._write_station_alarms()
 
     async def stop_cook(self, probe: int) -> None:
         """End the cook on a probe."""
         self.cooks[probe].stop()
         self.alerts = [item for item in self.alerts if item.alert.probe != probe]
-        await self._write_station_target(probe, Target(high_c=None, low_c=None))
         self._changed()
+        await self._write_station_alarms()
 
     def start_rest(self, probe: int) -> None:
         """The meat is off the heat."""
@@ -153,6 +188,11 @@ class CookHub:
         self._update()
 
     @callback
+    def _due(self, _now: Any) -> None:
+        self._due_at = self._cancel_due = None
+        self._update()
+
+    @callback
     def _update(self) -> None:
         now = time.time()
         for probe, cook in self.cooks.items():
@@ -162,7 +202,34 @@ class CookHub:
         if now - self._log_saved_at >= LOG_SAVE_SECONDS:
             self._log_saved_at = now
             self._store.async_delay_save(self._data_to_save, 0)
+        if self.station.connected and self._alarms_due() and not self._alarm_lock.locked():
+            self.entry.async_create_background_task(
+                self.hass, self._catch_up_station_alarms(), "inkbird_cook station alarms"
+            )
+        self._schedule_due()
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
+
+    @callback
+    def _schedule_due(self) -> None:
+        """Wake at the next rest end or lost probe, so its alert is on time."""
+        due_at = min(
+            (at for cook in self.cooks.values() if (at := cook.next_check_at()) is not None),
+            default=None,
+        )
+        if due_at == self._due_at:
+            return
+        self._cancel_due_timer()
+        self._due_at = due_at
+        if due_at is not None:
+            self._cancel_due = async_track_point_in_utc_time(
+                self.hass, self._due, dt_util.utc_from_timestamp(due_at)
+            )
+
+    @callback
+    def _cancel_due_timer(self) -> None:
+        if self._cancel_due is not None:
+            self._cancel_due()
+        self._due_at = self._cancel_due = None
 
     def _watch_dock(self, probe: int, cook: ProbeCook, now: float) -> None:
         """Putting a probe back in the dock ends its cook."""
@@ -205,27 +272,70 @@ class CookHub:
                 self.hass, self._sender.send(alert, message), "inkbird_cook alert"
             )
 
-    async def _write_station_target(self, probe: int, target: Target) -> None:
-        if not self._station_alarm:
-            return
+    # -- station alarms ------------------------------------------------------------
+
+    def _alarm_wanted(self, probe: int) -> Target | None:
+        """The alarm the station should sound for a probe, or None for no alarm of ours."""
+        settings = self.cooks[probe].settings
+        if not self._station_alarm or settings is None:
+            return None
+        return Target(high_c=settings.target_c, low_c=None)
+
+    def _alarms_due(self) -> bool:
+        return any(
+            self._alarm_wanted(probe) != self._alarms_written.get(probe) for probe in self.cooks
+        )
+
+    async def _sync_station_alarms(self) -> None:
+        """Bring the station's alarms to what the cooks want. Safe to run any number of times.
+
+        A probe whose alarm we never wrote is left alone, so a target the user set on the
+        station's own buttons for an idle probe stays.
+        """
+        async with self._alarm_lock:
+            for probe in self.cooks:
+                wanted = self._alarm_wanted(probe)
+                if wanted == self._alarms_written.get(probe):
+                    continue
+                await self.station.set_target(probe, wanted or Target(high_c=None, low_c=None))
+                if wanted is None:
+                    del self._alarms_written[probe]
+                else:
+                    self._alarms_written[probe] = wanted
+                self._store.async_delay_save(self._data_to_save, ACTION_SAVE_DELAY_SECONDS)
+
+    async def _write_station_alarms(self) -> None:
+        """After a cook change. If a write fails, it is done when the station next connects."""
         try:
-            await self.station.set_target(probe, target)
+            await self._sync_station_alarms()
         except (TuyaError, OSError, TimeoutError) as err:
             raise HomeAssistantError(
-                f"The cook is set, but the station alarm is not: {err}"
+                f"The cook is saved. The station alarm is set when the station wakes up ({err})."
             ) from err
+
+    async def _catch_up_station_alarms(self) -> None:
+        """After the station connects, write the alarms it missed while it slept."""
+        try:
+            await self._sync_station_alarms()
+        except (TuyaError, OSError, TimeoutError) as err:
+            _LOGGER.debug("Station alarms not written yet: %s", err)
 
     @callback
     def _changed(self, save: bool = True) -> None:
         """After a user action."""
         if save:
             self._store.async_delay_save(self._data_to_save, ACTION_SAVE_DELAY_SECONDS)
+        self._schedule_due()
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
 
     def _data_to_save(self) -> dict[str, Any]:
         return {
             "probes": {str(probe): cook.to_dict() for probe, cook in self.cooks.items()},
             "station_dps": self.station.last_state_dps,
+            "station_alarms": {
+                str(probe): [target.high_c, target.low_c]
+                for probe, target in self._alarms_written.items()
+            },
         }
 
     async def _save_now(self) -> None:

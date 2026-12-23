@@ -27,7 +27,10 @@ export function countdown(secondsLeft: number): string {
   return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+// One formatter: toLocaleTimeString with options builds a new one on every call.
+const CLOCK = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
+
 /** The local clock time: "3:45 PM" or "15:45", as the browser formats it. */
 export function clock(t: number): string {
-  return new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return CLOCK.format(t * 1000);
 }

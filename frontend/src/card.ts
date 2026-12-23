@@ -4,7 +4,7 @@ import { defineElement } from "./define";
 import "./detail-view";
 import { trackHeaderHeight } from "./ha-header";
 import type { HomeAssistant } from "./ha-types";
-import { batteryIcon, isActive, wsError } from "./probe";
+import { batteryIcon, canStart, isActive, wsError } from "./probe";
 import "./setup-sheet";
 import { shared, tokens } from "./styles";
 import { tile, tileStyles } from "./tile";
@@ -36,7 +36,10 @@ class InkbirdCookCard extends LitElement {
   private _loading = new Set<number>();
   private _startedAt = new Map<number, number | null>();
   private _detail: number | null = null;
-  private _sheet: { probe: number; edit: boolean } | null = null;
+  /** `startedAt`: the cook a change sheet edits. */
+  private _sheet: { probe: number; edit: boolean; startedAt: number | null } | null = null;
+  /** Commands on their way, by what they act on: "alert:<id>", "alerts", "rest:<probe>", "stop:<probe>". */
+  private _pending: ReadonlySet<string> = new Set();
   private _now = now();
   private _timer?: ReturnType<typeof setInterval>;
   private _period = 0;
@@ -54,6 +57,7 @@ class InkbirdCookCard extends LitElement {
     _history: { state: true },
     _detail: { state: true },
     _sheet: { state: true },
+    _pending: { state: true },
     _now: { state: true },
     _notice: { state: true },
     _error: { state: true },
@@ -153,12 +157,19 @@ class InkbirdCookCard extends LitElement {
         this._history.delete(p.probe);
         changed = true;
       } else if (cached && p.sample && p.sample[0] > (cached.at(-1)?.[0] ?? -Infinity)) {
-        cached.push(p.sample);
+        // A new array for a new sample: the graph redraws only when its log changes.
+        const log = [...cached, p.sample];
         if (p.phase === "idle") {
           const from = p.sample[0] - IDLE_WINDOW;
-          while (cached.length && cached[0][0] < from) cached.shift();
+          this._history.set(p.probe, log.slice(log.findIndex((s) => s[0] >= from)));
+        } else {
+          this._history.set(p.probe, log);
         }
         changed = true;
+      }
+      if (this._sheet?.edit && this._sheet.probe === p.probe && p.started_at !== this._sheet.startedAt) {
+        this._sheet = null;
+        this._showNotice(`The cook on probe ${p.probe} was stopped on another screen.`);
       }
       // The gauge of a cook starts at the first logged temperature.
       if ((isActive(p) || p.probe === this._detail) && !this._history.has(p.probe)) void this._loadHistory(p.probe);
@@ -223,16 +234,34 @@ class InkbirdCookCard extends LitElement {
     this._noticeTimer = setTimeout(() => (this._notice = ""), 6000);
   }
 
-  private async _call(message: Record<string, unknown>): Promise<boolean> {
+  /** Sends a command; true when its change is saved. `done` codes mean the change is already there. */
+  private async _call(message: Record<string, unknown>, done: string[] = []): Promise<boolean> {
     if (!this._hass) return false;
     try {
       await this._hass.callWS(message);
       return true;
     } catch (err) {
       const e = wsError(err);
+      if (done.includes(e.code)) return true;
       this._showNotice(e.message);
       // station_alarm: the change is saved; only the station's alarm failed.
       return e.code === "station_alarm";
+    }
+  }
+
+  /**
+   * Runs a task once at a time per key. Its buttons show they wait until Home
+   * Assistant answers, so a second tap does not send it again.
+   */
+  private async _once(key: string, task: () => Promise<unknown>): Promise<void> {
+    if (this._pending.has(key)) return;
+    this._pending = new Set(this._pending).add(key);
+    try {
+      await task();
+    } finally {
+      const pending = new Set(this._pending);
+      pending.delete(key);
+      this._pending = pending;
     }
   }
 
@@ -241,22 +270,30 @@ class InkbirdCookCard extends LitElement {
     this._updateSound();
   }
 
+  // not_found: another screen dismissed it first.
+  private _dismissAlert(alert: AlertView): Promise<boolean> {
+    return this._call({ type: "inkbird_cook/dismiss_alert", alert_id: alert.id }, ["not_found"]);
+  }
+
   private _dismiss = (alert: AlertView): void => {
     this._ack([alert]);
-    void this._call({ type: "inkbird_cook/dismiss_alert", alert_id: alert.id });
+    void this._once(`alert:${alert.id}`, () => this._dismissAlert(alert));
   };
 
-  private _restFromAlert = async (alert: AlertView): Promise<void> => {
+  private _restFromAlert = (alert: AlertView): void => {
     this._ack([alert]);
-    if (await this._call({ type: "inkbird_cook/start_rest", probe: alert.probe })) {
-      await this._call({ type: "inkbird_cook/dismiss_alert", alert_id: alert.id });
-    }
+    void this._once(`alert:${alert.id}`, async () => {
+      if (await this._call({ type: "inkbird_cook/start_rest", probe: alert.probe })) await this._dismissAlert(alert);
+    });
   };
 
   private _dismissAll = (): void => {
     this._ack(this._snapshot?.alerts ?? []);
-    void this._call({ type: "inkbird_cook/dismiss_alert" });
+    void this._once("alerts", () => this._call({ type: "inkbird_cook/dismiss_alert" }));
   };
+
+  private _alertBusy = (alert: AlertView | null): boolean =>
+    this._pending.has("alerts") || (alert !== null && this._pending.has(`alert:${alert.id}`));
 
   /** For the setup sheet: rejects with a message to keep it open. */
   private _save = async (message: StartCook): Promise<void> => {
@@ -277,8 +314,8 @@ class InkbirdCookCard extends LitElement {
     this._toTop();
   }
 
-  private _openSheet(probe: number, edit: boolean): void {
-    this._sheet = { probe, edit };
+  private _openSheet(probe: ProbeView, edit: boolean): void {
+    this._sheet = { probe: probe.probe, edit, startedAt: probe.started_at };
     this._toTop();
   }
 
@@ -292,7 +329,12 @@ class InkbirdCookCard extends LitElement {
     return html`<div class="card">
       ${this._header(s)}
       ${s
-        ? alertBanner(s.alerts, { dismiss: this._dismiss, startRest: this._restFromAlert, dismissAll: this._dismissAll })
+        ? alertBanner(s.alerts, {
+            dismiss: this._dismiss,
+            startRest: this._restFromAlert,
+            dismissAll: this._dismissAll,
+            busy: this._alertBusy,
+          })
         : nothing}
       ${s && !s.connected
         ? html`<div class="notice"><ha-icon icon="mdi:sleep"></ha-icon>Station asleep. Press its button to wake it.</div>`
@@ -336,27 +378,36 @@ class InkbirdCookCard extends LitElement {
     const probe = (n: number): ProbeView | undefined => s.probes.find((p) => p.probe === n);
     const sheetProbe = this._sheet ? probe(this._sheet.probe) : undefined;
     if (this._sheet && sheetProbe) {
+      const n = sheetProbe.probe;
+      const blocked = this._sheet.edit || canStart(sheetProbe)
+        ? ""
+        : sheetProbe.charging
+          ? `Probe ${n} is in the dock. Take it out to start the cook.`
+          : `No signal from probe ${n}. Bring it in range of the station.`;
       return html`<inkbird-cook-setup
         .foods=${this._foods}
         .unit=${this._unit}
-        .probe=${sheetProbe.probe}
+        .probe=${n}
         .current=${this._sheet.edit ? sheetProbe.settings : null}
+        .blocked=${blocked}
         .save=${this._save}
         @close=${() => (this._sheet = null)}
       ></inkbird-cook-setup>`;
     }
     const detail = this._detail === null ? undefined : probe(this._detail);
     if (detail) {
+      const n = detail.probe;
       return html`<inkbird-cook-detail
         .probe=${detail}
         .foods=${this._foods}
-        .history=${this._history.get(detail.probe)}
+        .history=${this._history.get(n)}
         .unit=${this._unit}
         .now=${this._now}
+        .busy=${{ rest: this._pending.has(`rest:${n}`), stop: this._pending.has(`stop:${n}`) }}
         @back=${() => (this._detail = null)}
-        @edit=${() => this._openSheet(detail.probe, detail.settings !== null)}
-        @rest=${() => void this._call({ type: "inkbird_cook/start_rest", probe: detail.probe })}
-        @stop=${() => void this._call({ type: "inkbird_cook/stop_cook", probe: detail.probe })}
+        @edit=${() => this._openSheet(detail, detail.settings !== null)}
+        @rest=${() => void this._once(`rest:${n}`, () => this._call({ type: "inkbird_cook/start_rest", probe: n }))}
+        @stop=${() => void this._once(`stop:${n}`, () => this._call({ type: "inkbird_cook/stop_cook", probe: n }))}
       ></inkbird-cook-detail>`;
     }
     return html`<div class="grid">
@@ -367,7 +418,7 @@ class InkbirdCookCard extends LitElement {
           history: this._history.get(p.probe),
           now: this._now,
           open: (n) => this._openDetail(n),
-          setCook: (n) => this._openSheet(n, false),
+          setCook: () => this._openSheet(p, false),
         }),
       )}
     </div>`;

@@ -142,7 +142,7 @@ def test_history_is_sampled() -> None:
 def test_save_and_restore() -> None:
     cook = started()
     cook.update(T0 + 60, 55.0, 150.0, True)
-    restored = ProbeCook.from_dict(1, cook.to_dict())
+    restored = ProbeCook.from_dict(1, cook.to_dict(), T0 + 3500)
     assert restored.settings == cook.settings
     assert restored.phase == Phase.ALMOST
     assert restored.fired == {AlertKind.PRE_ALARM}
