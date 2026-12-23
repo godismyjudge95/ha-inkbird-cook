@@ -111,6 +111,7 @@ class ProbeCook:
     def start(self, settings: CookSettings, now: float, food_c: float | None) -> list[Alert]:
         """Start a cook, or change the settings of the running one."""
         running = self.phase not in (Phase.IDLE, Phase.DONE)
+        previous = self.settings
         self.settings = settings
         if not running:
             self.phase = Phase.COOKING
@@ -121,8 +122,8 @@ class ProbeCook:
             self.fired.clear()
             self.ambient_reached_min = False
             self.last_food_at = now
-        elif self.phase in ACTIVE_PHASES:
-            self._rearm_for_new_target(food_c)
+        elif self.phase in ACTIVE_PHASES and previous is not None:
+            self._rearm_for_new_target(previous, food_c)
         if self.phase == Phase.RESTING:
             return []
         return self._check_food(now, food_c)
@@ -183,20 +184,36 @@ class ProbeCook:
                 self.phase = Phase.READY
                 self.ready_at = now
             return self._fire(AlertKind.TARGET, now, food_c)
+        # Ready stays ready when the food cools a little; only a higher target re-arms it.
+        if self.phase == Phase.READY:
+            return []
         if settings.pre_alarm_c > 0 and food_c >= settings.target_c - settings.pre_alarm_c:
             self.phase = Phase.ALMOST
             return self._fire(AlertKind.PRE_ALARM, now, food_c)
         return []
 
-    def _rearm_for_new_target(self, food_c: float | None) -> None:
+    def _rearm_for_new_target(self, previous: CookSettings, food_c: float | None) -> None:
+        """Let the food alerts fire again where the new settings put them above the food."""
         settings = self.settings
-        if settings is None or food_c is None or food_c >= settings.target_c:
+        if settings is None:
             return
-        self.fired.discard(AlertKind.TARGET)
-        self.ready_at = None
-        self.phase = Phase.COOKING
-        if food_c < settings.target_c - settings.pre_alarm_c:
+        almost_c = settings.target_c - settings.pre_alarm_c
+        if food_c is None:
+            # No reading (the station sleeps): re-arm what moved up. The next reading
+            # sets the phase.
+            rearm_target = settings.target_c > previous.target_c
+            rearm_pre_alarm = almost_c > previous.target_c - previous.pre_alarm_c
+        else:
+            rearm_target = food_c < settings.target_c
+            rearm_pre_alarm = food_c < almost_c
+        if rearm_target:
+            self.fired.discard(AlertKind.TARGET)
+            self.ready_at = None
+            self.phase = Phase.COOKING
+        if rearm_pre_alarm:
             self.fired.discard(AlertKind.PRE_ALARM)
+            if self.phase == Phase.ALMOST:
+                self.phase = Phase.COOKING
 
     def _check_ambient(self, now: float, ambient_c: float | None) -> list[Alert]:
         settings = self.settings

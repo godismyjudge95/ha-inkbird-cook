@@ -35,7 +35,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .cook import SAMPLE_SECONDS, Alert, CookSettings, ProbeCook
+from .cook import ACTIVE_PHASES, SAMPLE_SECONDS, Alert, AlertKind, CookSettings, ProbeCook
 from .station import Station
 from .tuya import TuyaError
 
@@ -97,6 +97,9 @@ class CookHub:
         # The timer for the next change that needs no reading: a rest end or a lost probe.
         self._due_at: float | None = None
         self._cancel_due: CALLBACK_TYPE | None = None
+        # Set when the entry unloads. The station link ends after that, and its last
+        # report must not raise alerts, start timers or save over the next hub's data.
+        self._closed = False
 
     async def async_start(self) -> None:
         """Restore the cooks and connect to the station."""
@@ -104,10 +107,16 @@ class CookHub:
         self.entry.async_create_background_task(
             self.hass, self.station.run(), "inkbird_cook station link"
         )
-        self.entry.async_on_unload(async_track_time_interval(self.hass, self._tick, TICK))
-        self.entry.async_on_unload(self._cancel_due_timer)
-        self.entry.async_on_unload(self._save_now)
+        self._cancel_tick = async_track_time_interval(self.hass, self._tick, TICK)
+        self.entry.async_on_unload(self._async_stop)
         self._schedule_due()
+
+    async def _async_stop(self) -> None:
+        """On unload: stop every timer and save, before the station link is cancelled."""
+        self._closed = True
+        self._cancel_tick()
+        self._cancel_due_timer()
+        await self._store.async_save(self._data_to_save())
 
     def _restore(self, stored: dict[str, Any]) -> None:
         """Load the saved cooks. A damaged part is logged and starts empty."""
@@ -131,6 +140,18 @@ class CookHub:
         station_dps = stored.get("station_dps")
         if isinstance(station_dps, dict):
             self.station.restore(station_dps)
+        for data in list(stored.get("alerts") or [])[:MAX_ACTIVE_ALERTS]:
+            try:
+                alert = Alert(
+                    probe=int(data["probe"]),
+                    kind=AlertKind(data["kind"]),
+                    at=float(data["at"]),
+                    temp_c=None if data.get("temp_c") is None else float(data["temp_c"]),
+                )
+                if alert.probe in self.cooks:
+                    self.alerts.append(ActiveAlert(str(data["id"]), alert, str(data["message"])))
+            except (KeyError, TypeError, ValueError) as err:
+                _LOGGER.warning("A saved alert is damaged, so it is dropped: %r", err)
 
     # -- user actions --------------------------------------------------------------
 
@@ -153,9 +174,10 @@ class CookHub:
         await self._write_station_alarms()
 
     def start_rest(self, probe: int) -> None:
-        """The meat is off the heat."""
+        """The meat is off the heat. The station alarm is cleared in the background."""
         self.cooks[probe].start_rest(time.time())
         self._changed()
+        self._catch_up_if_due()
 
     def dismiss_alert(self, alert_id: str | None) -> bool:
         """Dismiss one alert, or all of them. False when the id is unknown."""
@@ -166,7 +188,7 @@ class CookHub:
             if len(kept) == len(self.alerts):
                 return False
             self.alerts = kept
-        self._changed(save=False)
+        self._changed()
         return True
 
     def history(self, probe: int) -> list[tuple[float, float | None, float | None]]:
@@ -194,6 +216,8 @@ class CookHub:
 
     @callback
     def _update(self) -> None:
+        if self._closed:
+            return
         now = time.time()
         for probe, cook in self.cooks.items():
             food_c, ambient_c, in_use = self.station.probe_reading(probe)
@@ -201,17 +225,16 @@ class CookHub:
             self._watch_dock(probe, cook, now)
         if now - self._log_saved_at >= LOG_SAVE_SECONDS:
             self._log_saved_at = now
-            self._store.async_delay_save(self._data_to_save, 0)
-        if self.station.connected and self._alarms_due() and not self._alarm_lock.locked():
-            self.entry.async_create_background_task(
-                self.hass, self._catch_up_station_alarms(), "inkbird_cook station alarms"
-            )
+            self._save_later(0)
+        self._catch_up_if_due()
         self._schedule_due()
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
 
     @callback
     def _schedule_due(self) -> None:
         """Wake at the next rest end or lost probe, so its alert is on time."""
+        if self._closed:
+            return
         due_at = min(
             (at for cook in self.cooks.values() if (at := cook.next_check_at()) is not None),
             default=None,
@@ -276,8 +299,10 @@ class CookHub:
 
     def _alarm_wanted(self, probe: int) -> Target | None:
         """The alarm the station should sound for a probe, or None for no alarm of ours."""
-        settings = self.cooks[probe].settings
-        if not self._station_alarm or settings is None:
+        cook = self.cooks[probe]
+        settings = cook.settings
+        # Resting or done meat is off the heat, so the station must not beep at it.
+        if not self._station_alarm or settings is None or cook.phase not in ACTIVE_PHASES:
             return None
         return Target(high_c=settings.target_c, low_c=None)
 
@@ -302,7 +327,7 @@ class CookHub:
                     del self._alarms_written[probe]
                 else:
                     self._alarms_written[probe] = wanted
-                self._store.async_delay_save(self._data_to_save, ACTION_SAVE_DELAY_SECONDS)
+                self._save_later(ACTION_SAVE_DELAY_SECONDS)
 
     async def _write_station_alarms(self) -> None:
         """After a cook change. If a write fails, it is done when the station next connects."""
@@ -310,8 +335,15 @@ class CookHub:
             await self._sync_station_alarms()
         except (TuyaError, OSError, TimeoutError) as err:
             raise HomeAssistantError(
-                f"The cook is saved. The station alarm is set when the station wakes up ({err})."
+                f"The change is saved. The station gets it when it wakes up ({err})."
             ) from err
+
+    @callback
+    def _catch_up_if_due(self) -> None:
+        if self.station.connected and self._alarms_due() and not self._alarm_lock.locked():
+            self.entry.async_create_background_task(
+                self.hass, self._catch_up_station_alarms(), "inkbird_cook station alarms"
+            )
 
     async def _catch_up_station_alarms(self) -> None:
         """After the station connects, write the alarms it missed while it slept."""
@@ -321,10 +353,9 @@ class CookHub:
             _LOGGER.debug("Station alarms not written yet: %s", err)
 
     @callback
-    def _changed(self, save: bool = True) -> None:
+    def _changed(self) -> None:
         """After a user action."""
-        if save:
-            self._store.async_delay_save(self._data_to_save, ACTION_SAVE_DELAY_SECONDS)
+        self._save_later(ACTION_SAVE_DELAY_SECONDS)
         self._schedule_due()
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
 
@@ -336,7 +367,21 @@ class CookHub:
                 str(probe): [target.high_c, target.low_c]
                 for probe, target in self._alarms_written.items()
             },
+            "alerts": [
+                {
+                    "id": item.id,
+                    "probe": item.alert.probe,
+                    "kind": item.alert.kind.value,
+                    "at": item.alert.at,
+                    "temp_c": item.alert.temp_c,
+                    "message": item.message,
+                }
+                for item in self.alerts
+            ],
         }
 
-    async def _save_now(self) -> None:
-        await self._store.async_save(self._data_to_save())
+    @callback
+    def _save_later(self, delay: float) -> None:
+        """Save soon. After unload the next hub owns the store, so this hub saves no more."""
+        if not self._closed:
+            self._store.async_delay_save(self._data_to_save, delay)

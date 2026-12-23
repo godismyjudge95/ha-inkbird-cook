@@ -264,14 +264,36 @@ async function apply<T>(message: Record<string, unknown>): Promise<T> {
   throw { code: "unknown_command", message: "Unknown command." };
 }
 
+// A socket that drops and comes back, as after a Home Assistant restart: the
+// subscriptions go with the old socket, and the integration may still be loading.
+const readyListeners = new Set<() => void>();
+let notLoaded = 0;
+let subscribes = 0;
+function reconnect(subscribesBeforeLoaded = 0): void {
+  listeners.clear();
+  notLoaded = subscribesBeforeLoaded;
+  for (const l of readyListeners) l();
+}
+
 const hass: HomeAssistant = {
   config: { unit_system: { temperature: params.get("unit") === "C" ? "°C" : "°F" } },
   connection: {
     async subscribeMessage<T>(callback: (m: T) => void) {
+      subscribes++;
+      if (notLoaded > 0) {
+        notLoaded--;
+        throw { code: "unknown_command", message: "Unknown command." };
+      }
       const l = callback as unknown as (s: Snapshot) => void;
       listeners.add(l);
       setTimeout(publish, 50);
       return async () => void listeners.delete(l);
+    },
+    addEventListener(event, listener) {
+      if (event === "ready") readyListeners.add(listener);
+    },
+    removeEventListener(event, listener) {
+      if (event === "ready") readyListeners.delete(listener);
     },
   },
   callWS,
@@ -338,6 +360,13 @@ const sim = {
     latency = ms;
   },
   failNext,
+  reconnect,
+  get subscribers() {
+    return listeners.size;
+  },
+  get subscribes() {
+    return subscribes;
+  },
   snapshot,
   publish,
   tick,

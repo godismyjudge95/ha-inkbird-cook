@@ -7,6 +7,7 @@
 import { type Binding, bindings } from "./bindings";
 import { Page, closeBrowser, serve } from "./browser";
 import presets from "./presets.json";
+import { GESTURE_MS } from "../src/tap-guard";
 import { type Unit, formatTemp, formatUser, fromUser } from "../src/units";
 
 // Which control each binding in src/ belongs to. A binding missing here, or a
@@ -73,28 +74,43 @@ const pressed = new Set<string>();
 /** One scenario's view of the page: presses controls and reads the result. */
 class Card {
   private mark = 0;
+  private lastTap = 0;
   constructor(
     readonly page: Page,
     readonly unit: Unit,
   ) {}
 
+  /** A person reads the screen before the next tap: wait out the card's double-tap window. */
+  private async pace(): Promise<void> {
+    const wait = this.lastTap + GESTURE_MS + 50 - Date.now();
+    if (wait > 0) await sleep(wait);
+  }
+
   /** Clicks a control with the mouse and records it as pressed. */
   async press(control: string, selector: string, text?: string, clickCount = 1): Promise<void> {
+    await this.pace();
     await this.page.click(selector, text, clickCount);
+    this.lastTap = Date.now();
     pressed.add(control);
     await this.page.settle();
   }
 
-  /** Two taps on the same spot 80 ms apart, while the first command is still on its 200 ms round trip. */
-  async doubleTap(control: string, selector: string, text?: string): Promise<void> {
+  /**
+   * Two taps on the same spot 80 ms apart. With the default 200 ms round trip the
+   * first command is still on its way; with a short one its answer has already
+   * changed what is under the finger.
+   */
+  async doubleTap(control: string, selector: string, text?: string, roundTrip = 200): Promise<void> {
     const { x, y } = await this.page.point(selector, text);
     const latency = await this.page.eval<number>("sim.latency");
-    await this.page.eval("sim.latency = 200");
+    await this.page.eval(`sim.latency = ${roundTrip}`);
+    await this.pace();
     for (const n of [1, 2]) {
       await this.page.mouse("mousePressed", x, y, n);
       await this.page.mouse("mouseReleased", x, y, n);
       if (n === 1) await sleep(80);
     }
+    this.lastTap = Date.now();
     pressed.add(control);
     await this.idle();
     await this.page.eval(`sim.latency = ${latency}`);
@@ -109,12 +125,14 @@ class Card {
 
   /** Holds the mouse on a control for `ms`, optionally sliding off it first. */
   async hold(control: string, selector: string, text: string, ms: number, slideOff = false): Promise<void> {
+    await this.pace();
     const { x, y } = await this.page.point(selector, text);
     await this.page.mouse("mouseMoved", x, y);
     await this.page.mouse("mousePressed", x, y);
     if (slideOff) await this.page.mouse("mouseMoved", x + 300, y - 200);
     await sleep(ms);
     await this.page.mouse("mouseReleased", slideOff ? x + 300 : x, slideOff ? y - 200 : y);
+    this.lastTap = Date.now();
     pressed.add(control);
     await this.page.settle();
   }
@@ -252,6 +270,13 @@ const scenarios: Scenario[] = [
       );
       await c.expectShown(".notice.warn", undefined, false, "a double tap on Start rest shows no error");
 
+      // The next alert moves up under the finger: the second tap must not dismiss it.
+      await c.push(`sim.alerts = [${alert("a8", 1, "pre_alarm")}, ${alert("a9", 2, "ambient_high")}]`);
+      await c.doubleTap("alert.dismiss", ".alert .pill", "Dismiss", 10);
+      await c.expectCommands([{ type: "inkbird_cook/dismiss_alert", alert_id: "a8" }], "a fast double tap on Dismiss");
+      eq(await c.texts(".alert-msg"), ["a9 message"], "a fast double tap on Dismiss keeps the next alert");
+      await c.push(`sim.alerts = []`);
+
       // Another screen dismissed it first.
       await c.push(`sim.alerts = [${alert("a7", 1, "pre_alarm")}]`);
       await c.page.eval(`sim.alerts = []`);
@@ -309,6 +334,10 @@ const scenarios: Scenario[] = [
     async run(c) {
       await c.press("tile.setCook", SET(4));
       eq(await c.title(), "Choose food", "the setup starts at the food");
+      const steak = presets.foods.find((food) => food.doneness.length > 1)!;
+      await c.doubleTap("sheet.food", ".choice.food", steak.name);
+      eq(await c.title(), steak.name, "a double tap on a food stops at its doneness");
+      await c.press("sheet.back", SHEET_BACK, "Back");
       for (const food of presets.foods) {
         await c.press("sheet.food", ".choice.food", food.name);
         const many = food.doneness.length > 1;
@@ -467,10 +496,15 @@ const scenarios: Scenario[] = [
       ok((await c.text(".detail .status")).startsWith("Resting"), "the detail view shows the rest");
       await c.expectShown(ACTION, "Start rest", false, "no Start rest while resting");
 
-      await c.press("detail.stop", ACTION, "Stop cook");
-      await c.doubleTap("detail.confirmStop", `${ACTION}.danger`);
+      // The confirm Stop cook appears under the finger: a double tap must still ask.
+      await c.doubleTap("detail.stop", ACTION, "Stop cook", 10);
+      await c.expectCommands([], "a double tap on Stop cook sends nothing");
+      await c.expectText(".confirm", "Stop this cook?", "a double tap on Stop cook still asks");
+      // The answer comes back before the second tap, so Set cook is under the finger.
+      await c.doubleTap("detail.confirmStop", `${ACTION}.danger`, undefined, 10);
       await c.expectCommands([{ type: "inkbird_cook/stop_cook", probe: 1 }], "a double tap on the confirm Stop cook");
       await c.expectShown(ACTION, "Set cook", true, "a stopped probe offers Set cook");
+      eq(await c.title(), "No cook", "a double tap on the confirm Stop cook does not open Set cook");
       ok(!(await c.disabled(ACTION, "Set cook")), "Set cook is enabled for a probe out of the dock");
       await c.press("detail.setCook", ACTION, "Set cook");
       eq(await c.title(), "Choose food", "Set cook in the detail view starts a new cook");
@@ -557,6 +591,26 @@ const scenarios: Scenario[] = [
       ok(await c.disabled(ACTION, "Set cook"), "Set cook is disabled in the detail view while asleep");
       await backToGrid(c);
       await c.expectCommands([], "the asleep station");
+    },
+  },
+  {
+    name: "reconnect",
+    query: "latency=20",
+    async run(c) {
+      // The socket comes back and the integration is loaded: one subscription, live again.
+      await c.page.eval("sim.reconnect()");
+      await c.page.until("sim.subscribers === 1", 2000);
+      await c.push(`Object.assign(sim.probes[0], { food_c: 50 })`);
+      await c.expectText(`${TILE(1)} .g-main`, c.deg(50), "readings show after a reconnect");
+
+      // Home Assistant restarted and the integration is still loading.
+      await c.page.eval("sim.reconnect(1)");
+      await c.page.until("sim.subscribers === 0 && sim.card.shadowRoot.querySelector('.msg')", 2000);
+      await c.page.until("sim.subscribers === 1", 8000);
+      await c.push(`Object.assign(sim.probes[0], { food_c: 55 })`);
+      await c.expectText(`${TILE(1)} .g-main`, c.deg(55), "the card subscribes again once the integration is loaded");
+      eq(await c.page.eval("sim.subscribers"), 1, "one subscription, not two");
+      await c.expectCommands([], "a reconnect");
     },
   },
   {

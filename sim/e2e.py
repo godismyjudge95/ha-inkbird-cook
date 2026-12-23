@@ -48,6 +48,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SCREENSHOTS = ROOT / "docs" / "screenshots"
 FAILURE_SHOT = Path(__file__).parent / ".ha" / "failure.png"
 
+# The card drops a second tap on a new button sooner than this after the last one
+# (frontend/src/tap-guard.ts): a person reads the screen before the next tap.
+TAP_GAP = 0.45
+
 TABLET = (1280, 800)
 PHONE = (390, 844)
 
@@ -68,6 +72,7 @@ class Run:
         self._ws_context: Any = None
         self.ws: Any = None
         self._started = time.monotonic()
+        self._last_tap = 0.0
 
     # -- helpers -------------------------------------------------------------------
 
@@ -115,7 +120,10 @@ class Run:
         )
 
     async def tap(self, selector: str, text: str | None = None, nth: int = 0) -> None:
+        if (wait := self._last_tap + TAP_GAP - time.monotonic()) > 0:
+            await asyncio.sleep(wait)
         await self.ui(self.browser.click_card, selector, text, nth)
+        self._last_tap = time.monotonic()
 
     # -- Home Assistant ------------------------------------------------------------
 
@@ -305,7 +313,7 @@ class Run:
     async def stop_in_card(self) -> None:
         self.say("9. Stop the cook on probe 3 in the card")
         self.station.control_probe(3, {"signal": True})
-        await self.ui(self.browser.click_card, ".tile", None, 2)
+        await self.tap(".tile", None, 2)
         await self.tap(".pill", "Stop cook")
         await self.card_has("Stop this cook?")
         await self.tap(".pill.danger", "Stop cook")

@@ -1,4 +1,5 @@
 import { type TemplateResult, css, html, nothing } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import type { AlertKind, AlertView } from "./types";
 import { probeColor } from "./probe";
 
@@ -30,7 +31,7 @@ const KINDS: Record<AlertKind, { title: string; icon: string }> = {
 export function alertBanner(alerts: AlertView[], actions: BannerActions): TemplateResult | typeof nothing {
   if (!alerts.length) return nothing;
   return html`<section class="alerts" role="alert">
-    ${alerts.map((alert) => {
+    ${repeat(alerts, (alert) => alert.id, (alert) => {
       const busy = actions.busy(alert);
       return html`<div class="alert ${alertTone(alert.kind)}">
         <span class="alert-icon"><ha-icon icon=${KINDS[alert.kind].icon}></ha-icon></span>

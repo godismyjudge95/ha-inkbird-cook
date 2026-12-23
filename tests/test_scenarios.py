@@ -247,6 +247,30 @@ async def test_rest_runs_out_into_done_on_time(rig: Rig) -> None:
     assert await rig.phase() == "done"
 
 
+async def test_a_small_dip_after_ready_keeps_ready_and_its_time(rig: Rig) -> None:
+    await rig.reading(40.0)
+    await rig.start(target_c=57.0, pre_alarm_c=3)
+    await rig.reading(57.1)
+    ready_at = (await rig.view())["ready_at"]
+    await rig.wait(15)
+    await rig.reading(56.9)
+    assert await rig.phase() == "ready"
+    await rig.wait(15)
+    await rig.reading(57.2)
+    assert (await rig.view())["ready_at"] == ready_at
+    assert rig.notified() == ["Probe 1 is ready: 57°C. Take it off the heat."]
+
+
+async def test_resting_meat_has_no_station_alarm(rig: Rig) -> None:
+    await _into(rig, "ready")
+    assert rig.alarms[-1] == (1, Target(high_c=57.0, low_c=None))
+    await rig.ok("start_rest", probe=1)
+    assert rig.alarms[-1] == (1, NO_ALARM)
+    await rig.wait(600)
+    assert await rig.phase() == "done"
+    assert rig.alarms[-1] == (1, NO_ALARM)
+
+
 # -- every command in every phase --------------------------------------------------------
 
 
@@ -350,6 +374,26 @@ async def test_changing_only_the_label_writes_no_alarm(rig: Rig) -> None:
     await rig.start(target_c=57.0, label="Brisket")
     assert len(rig.alarms) == writes
     assert (await rig.view())["settings"]["label"] == "Brisket"
+
+
+async def test_raising_the_target_while_the_station_sleeps_alerts_at_the_new_target(
+    rig: Rig,
+) -> None:
+    await rig.reading(40.0)
+    await rig.start(target_c=57.0, pre_alarm_c=3)
+    await rig.reading(57.5)
+    await rig.station_sleeps()
+    assert (await rig.start(target_c=63.0, pre_alarm_c=3))["error"]["code"] == "station_alarm"
+    assert await rig.phase() == "cooking"
+    await rig.reading(61.0)
+    assert await rig.phase() == "almost"
+    await rig.reading(63.0)
+    assert await rig.phase() == "ready"
+    assert rig.notified() == [
+        "Probe 1 is ready: 58°C. Take it off the heat.",
+        "Probe 1 is almost ready: 61°C, target 63°C.",
+        "Probe 1 is ready: 63°C. Take it off the heat.",
+    ]
 
 
 # -- the grill ---------------------------------------------------------------------------
@@ -577,7 +621,9 @@ async def test_a_stop_while_asleep_clears_the_alarm_on_wake_even_after_a_restart
     await rig.reading(40.0)
     await rig.start(probe=1, target_c=57.0)
     await rig.station_sleeps()
-    assert (await rig.call("stop_cook", probe=1))["error"]["code"] == "station_alarm"
+    error = (await rig.call("stop_cook", probe=1))["error"]
+    assert error["code"] == "station_alarm"
+    assert error["message"].startswith("The change is saved. The station gets it when it wakes up")
     assert await rig.phase() == "idle"
     await rig.restart()
     await rig.reading(40.0)
@@ -627,6 +673,30 @@ async def test_a_station_asleep_after_a_restart_still_raises_probe_lost(rig: Rig
     assert rig.notified() == []
     await rig.wait(1)
     assert await rig.alert_kinds() == ["probe_lost"]
+
+
+async def test_restart_keeps_the_open_alerts(rig: Rig) -> None:
+    alerts = await _two_alerts(rig)
+    await rig.restart()
+    await rig.view()
+    assert rig.snapshot["alerts"] == alerts
+    await rig.ok("dismiss_alert", alert_id=alerts[0]["id"])
+    await rig.restart()
+    await rig.view()
+    assert rig.snapshot["alerts"] == alerts[1:]
+
+
+async def test_an_options_reload_leaves_the_old_hub_silent(rig: Rig) -> None:
+    await rig.reading(40.0)
+    await rig.start(target_c=57.0)
+    old = rig.hub
+    await rig.restart()
+    # Home Assistant cancels the old station link after the unload; it reports the drop.
+    old.station._set_connected(False)
+    await rig.settle()
+    await rig.wait(80, reading=40.0)
+    assert rig.notified() == []
+    assert await rig.alert_kinds() == []
 
 
 async def test_restart_alarm_is_not_written_again(rig: Rig) -> None:
@@ -703,3 +773,20 @@ async def test_saved_data(
     await rig.reading(30.0, probe=4, status=IN_DOCK)
     cooking = {probe for probe, phase in phases.items() if phase == "cooking"}
     assert {probe for probe, _ in rig.alarms} == cooking
+
+
+async def test_damaged_saved_alerts_are_dropped(
+    hass, hass_ws_client, entry, station_writes, freezer, hass_storage
+) -> None:
+    good = {"id": "a", "probe": 1, "kind": "target", "at": 1.0, "temp_c": 57.0, "message": "Ok"}
+    data = {
+        "probes": {"1": _cook()},
+        "alerts": [good, "x", None, good | {"kind": "boom"}, good | {"at": "late"}],
+    }
+    hass_storage[STORAGE_KEY] = {"version": STORAGE_VERSION, "key": STORAGE_KEY, "data": data}
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    rig = Rig(hass, entry, await hass_ws_client(hass), station_writes, freezer, hass_storage)
+    await rig.ok("subscribe")
+    await rig.view()
+    assert rig.snapshot["alerts"] == [good]

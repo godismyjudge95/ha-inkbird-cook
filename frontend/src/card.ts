@@ -6,6 +6,7 @@ import { trackHeaderHeight } from "./ha-header";
 import type { HomeAssistant } from "./ha-types";
 import { batteryIcon, canStart, isActive, wsError } from "./probe";
 import "./setup-sheet";
+import { guardTaps } from "./tap-guard";
 import { shared, tokens } from "./styles";
 import { tile, tileStyles } from "./tile";
 import type { AlertView, Food, ProbeView, Sample, Snapshot, StartCook } from "./types";
@@ -17,6 +18,9 @@ interface CardConfig {
   type: string;
   alarm_sound?: boolean;
 }
+
+/** How soon to ask again when the integration is not loaded yet (Home Assistant starting). */
+const RETRY_MS = 5000;
 
 /** Idle probes log the last 30 minutes. */
 const IDLE_WINDOW = 1800;
@@ -101,6 +105,9 @@ class InkbirdCookCard extends LitElement {
   }
 
   private _stopHeaderTracking?: () => void;
+  private _stopTapGuard?: () => void;
+  private _retryTimer?: ReturnType<typeof setTimeout>;
+  private _listening?: HomeAssistant["connection"];
 
   // Home Assistant sets this on the card of a panel view: the card then fills
   // the height under the header, as the Camera Hub card does.
@@ -111,6 +118,7 @@ class InkbirdCookCard extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this._stopHeaderTracking = trackHeaderHeight(this);
+    this._stopTapGuard = guardTaps(this);
     this.addEventListener("pointerdown", this._unlockSound);
     this._subscribe();
     this._syncTimer();
@@ -119,29 +127,50 @@ class InkbirdCookCard extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._stopHeaderTracking?.();
+    this._stopTapGuard?.();
     this.removeEventListener("pointerdown", this._unlockSound);
     this._unsubscribe?.then((unsubscribe) => unsubscribe()).catch(() => undefined);
     this._unsubscribe = undefined;
+    clearTimeout(this._retryTimer);
+    this._listening?.removeEventListener("ready", this._onReconnect);
+    this._listening = undefined;
     clearInterval(this._timer);
     this._timer = undefined;
     this._period = 0;
     this._beeper.playing = false;
   }
 
+  // The card subscribes again itself after a reconnect: the library's own
+  // resubscribe drops its error, and after a Home Assistant restart the
+  // integration may not be loaded yet, so the card would stop updating.
   private _subscribe(): void {
     if (!this._hass || !this.isConnected || this._unsubscribe) return;
-    this._unsubscribe = this._hass.connection.subscribeMessage<Snapshot>((s) => this._onSnapshot(s), {
-      type: "inkbird_cook/subscribe",
-    });
-    this._unsubscribe.catch((err: unknown) => {
+    const connection = this._hass.connection;
+    if (this._listening !== connection) {
+      this._listening?.removeEventListener("ready", this._onReconnect);
+      connection.addEventListener("ready", this._onReconnect);
+      this._listening = connection;
+    }
+    clearTimeout(this._retryTimer);
+    const subscription = connection.subscribeMessage<Snapshot>((s) => this._onSnapshot(s), { type: "inkbird_cook/subscribe" }, { resubscribe: false });
+    this._unsubscribe = subscription;
+    subscription.catch((err: unknown) => {
+      if (this._unsubscribe !== subscription) return;
       this._unsubscribe = undefined;
       const e = wsError(err);
-      this._error =
-        e.code === "not_found" || e.code === "unknown_command"
-          ? "Inkbird Cook is not set up. Add it in Settings → Devices & services."
-          : e.message;
+      const notLoaded = e.code === "not_found" || e.code === "unknown_command";
+      this._error = notLoaded ? "Inkbird Cook is not set up. Add it in Settings → Devices & services." : e.message;
+      if (notLoaded && this.isConnected) this._retryTimer = setTimeout(() => this._subscribe(), RETRY_MS);
     });
   }
+
+  /** The socket is back: the old subscription is gone, and readings were missed. */
+  private _onReconnect = (): void => {
+    this._unsubscribe = undefined;
+    this._history = new Map();
+    this._startedAt.clear();
+    this._subscribe();
+  };
 
   private _onSnapshot(snapshot: Snapshot): void {
     this._snapshot = snapshot;
