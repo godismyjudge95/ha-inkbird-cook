@@ -52,10 +52,10 @@ def alert_message(hass: HomeAssistant, alert: Alert, settings: CookSettings | No
             return f"{name} is ready: {temp}. Take it off the heat."
         case AlertKind.AMBIENT_HIGH:
             limit = format_temp(hass, settings.ambient_max_c) if settings else ""
-            return f"Grill too hot at probe {alert.probe}: {temp}, maximum {limit}."
+            return f"Ambient too hot at probe {alert.probe}: {temp}, maximum {limit}."
         case AlertKind.AMBIENT_LOW:
             limit = format_temp(hass, settings.ambient_min_c) if settings else ""
-            return f"Grill too cool at probe {alert.probe}: {temp}, minimum {limit}."
+            return f"Ambient too cool at probe {alert.probe}: {temp}, minimum {limit}."
         case AlertKind.PROBE_LOST:
             return f"No reading from probe {alert.probe} ({name}) for a minute."
         case AlertKind.REST_DONE:

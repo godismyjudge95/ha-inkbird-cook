@@ -10,11 +10,11 @@ the station (the alarms it was given):
 
  1. Add the integration through its config flow, set alerts to a phone.
  2. The card shows four probes. Probe 1 leaves the dock.
- 3. Set a steak cook in the card (food, doneness, grill range, rest time).
+ 3. Set a steak cook in the card (food, doneness, ambient range, rest time).
     The station gets the alarm.
  4. The steak heats up: pre-alarm, then target, on the card and on the phone.
  5. "Start rest" in the alert; the rest ends and the phone says so.
- 6. Grill too hot on probe 2, and a lost probe signal on probe 3.
+ 6. Ambient too hot on probe 2, and a lost probe signal on probe 3.
  7. The station sleeps and wakes; the link comes back by itself.
  8. Probe 1 goes back in the dock: its cook ends and the station alarm clears.
  9. Stop the cook on probe 3 in the card.
@@ -177,7 +177,7 @@ class Run:
         expected = {"sensor.inkbird_int_14_bw_battery"} | {
             f"sensor.inkbird_int_14_bw_probe_{n}_{kind}"
             for n in range(1, 5)
-            for kind in ("food", "grill", "cook", "ready_at", "battery")
+            for kind in ("food", "ambient", "cook", "ready_at", "battery")
         }
         if missing := expected - set(states):
             raise Check(f"Entities missing: {sorted(missing)}")
@@ -203,7 +203,7 @@ class Run:
         await self.tap(".tile .set", nth=0)
         await self.tap("button.food", "Steak")
         await self.tap("button.doneness", "Medium rare")
-        await self.tap(".chip", "On")  # grill range, 225-275 °F by default
+        await self.tap(".chip", "On")  # ambient range, 225-275 °F by default
         for _ in range(9):  # rest 10 -> 1 minute
             await self.tap('button[aria-label="Lower rest minutes"]')
         await self.card_has("1 min")
@@ -255,7 +255,7 @@ class Run:
         await self.card_has("Resting")
 
     async def grill_and_signal(self) -> None:
-        self.say("6. Grill too hot on probe 2; probe 3 loses its signal")
+        self.say("6. Ambient too hot on probe 2; probe 3 loses its signal")
         for number in (2, 3):
             self.station.control_probe(number, {"docked": False, "food_c": 30, "grill_c": 115})
         await self.wait(lambda: not self.probe(3)["charging"], "probes 2 and 3 out of the dock")
@@ -273,7 +273,7 @@ class Run:
         self.station.control_probe(2, {"grill_c": 140})
         await self.wait(lambda: self.alerts(2, "ambient_high"), "grill too hot on probe 2", 30)
         await self.wait(
-            lambda: self.phone_says("Grill too hot at probe 2"), "grill alert on the phone"
+            lambda: self.phone_says("Ambient too hot at probe 2"), "grill alert on the phone"
         )
         self.station.control_probe(3, {"signal": False})
         lost_from = time.monotonic()

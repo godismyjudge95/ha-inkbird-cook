@@ -396,10 +396,10 @@ async def test_raising_the_target_while_the_station_sleeps_alerts_at_the_new_tar
     ]
 
 
-# -- the grill ---------------------------------------------------------------------------
+# -- ambient -------------------------------------------------------------------------------
 
 
-async def test_grill_too_hot_rearms_only_3_degrees_inside_the_limit(rig: Rig) -> None:
+async def test_ambient_too_hot_rearms_only_3_degrees_inside_the_limit(rig: Rig) -> None:
     await rig.reading(40.0, 100.0)
     await rig.start(ambient_max_c=120.0)
     fired = []
@@ -407,10 +407,10 @@ async def test_grill_too_hot_rearms_only_3_degrees_inside_the_limit(rig: Rig) ->
         await rig.reading(40.0, ambient)
         fired.append(len(rig.notified()))
     assert fired == [1, 1, 1, 1, 1, 1, 2]
-    assert rig.notified()[-1] == "Grill too hot at probe 1: 121°C, maximum 120°C."
+    assert rig.notified()[-1] == "Ambient too hot at probe 1: 121°C, maximum 120°C."
 
 
-async def test_grill_too_cool_waits_for_the_minimum_first(rig: Rig) -> None:
+async def test_ambient_too_cool_waits_for_the_minimum_first(rig: Rig) -> None:
     await rig.reading(40.0, 20.0)
     await rig.start(ambient_min_c=100.0)
     fired = []
@@ -459,7 +459,7 @@ async def test_station_asleep_during_a_cook(rig: Rig) -> None:
     await rig.wait(59)
     assert rig.notified() == []
     await rig.wait(1)
-    # Only the lost probe alerts: nothing is known about the food or the grill.
+    # Only the lost probe alerts: nothing is known about the food or the ambient.
     assert await rig.alert_kinds() == ["probe_lost"]
     await rig.wait(600)
     assert len(rig.notified()) == 1

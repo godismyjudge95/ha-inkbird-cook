@@ -56,7 +56,7 @@
   "entity": {
     "sensor": {
       "food": { "name": "Probe {probe} food" },
-      "ambient": { "name": "Probe {probe} grill" },
+      "ambient": { "name": "Probe {probe} ambient" },
       "phase": {
         "name": "Probe {probe} cook",
         "state": {

@@ -22,8 +22,8 @@ export interface BannerActions {
 const KINDS: Record<AlertKind, { title: string; icon: string }> = {
   target: { title: "Target reached", icon: "mdi:thermometer-check" },
   pre_alarm: { title: "Almost at target", icon: "mdi:thermometer-chevron-up" },
-  ambient_high: { title: "Grill too hot", icon: "mdi:fire-alert" },
-  ambient_low: { title: "Grill too cold", icon: "mdi:snowflake-thermometer" },
+  ambient_high: { title: "Ambient too hot", icon: "mdi:fire-alert" },
+  ambient_low: { title: "Ambient too cool", icon: "mdi:snowflake-thermometer" },
   probe_lost: { title: "Probe signal lost", icon: "mdi:access-point-off" },
   rest_done: { title: "Rest done", icon: "mdi:timer-check-outline" },
 };

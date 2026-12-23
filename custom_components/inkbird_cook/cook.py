@@ -17,7 +17,8 @@ ETA_MIN_SPAN_SECONDS = 3 * 60
 ETA_MIN_SLOPE_C_PER_S = 0.05 / 60
 ETA_MAX_SECONDS = 24 * 3600
 PROBE_LOST_SECONDS = 60
-# How far the grill must come back inside its range before the same alert can fire again.
+# How far the ambient temperature must come back inside its range before the same
+# alert can fire again.
 AMBIENT_REARM_C = 3.0
 
 
@@ -228,7 +229,7 @@ class ProbeCook:
                 self.fired.discard(AlertKind.AMBIENT_HIGH)
         low = settings.ambient_min_c
         if low is not None:
-            # The grill is still heating up until it first reaches the low limit.
+            # The oven or grill is still heating up until it first reaches the low limit.
             if ambient_c >= low:
                 self.ambient_reached_min = True
             if self.ambient_reached_min and ambient_c < low:

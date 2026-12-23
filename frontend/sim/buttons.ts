@@ -391,20 +391,20 @@ const scenarios: Scenario[] = [
       eq(await c.texts(`${PRE}.on`), ["10°"], "pre-alarm 10°");
 
       await c.press("sheet.rangeOn", RANGE, "On");
-      await c.expectText(VALUE("grill low"), "225°", "grill low starts at 225°");
-      await c.expectText(VALUE("grill high"), "275°", "grill high starts at 275°");
-      await c.hold("stepper.plus.hold", ".stepper .icon-btn", "Raise grill low", 4500);
-      await c.expectText(VALUE("grill low"), "274°", "grill low stops 1° under high");
-      await c.press("stepper.minus.hold", ".stepper .icon-btn", "Lower grill high");
-      await c.expectText(VALUE("grill high"), "275°", "grill high stays 1° over low");
-      await c.press("stepper.minus.hold", ".stepper .icon-btn", "Lower grill low");
-      await c.press("stepper.minus.hold", ".stepper .icon-btn", "Lower grill high");
-      await c.expectText(VALUE("grill low"), "273°", "grill low −");
-      await c.expectText(VALUE("grill high"), "274°", "grill high −");
+      await c.expectText(VALUE("ambient low"), "225°", "ambient low starts at 225°");
+      await c.expectText(VALUE("ambient high"), "275°", "ambient high starts at 275°");
+      await c.hold("stepper.plus.hold", ".stepper .icon-btn", "Raise ambient low", 4500);
+      await c.expectText(VALUE("ambient low"), "274°", "ambient low stops 1° under high");
+      await c.press("stepper.minus.hold", ".stepper .icon-btn", "Lower ambient high");
+      await c.expectText(VALUE("ambient high"), "275°", "ambient high stays 1° over low");
+      await c.press("stepper.minus.hold", ".stepper .icon-btn", "Lower ambient low");
+      await c.press("stepper.minus.hold", ".stepper .icon-btn", "Lower ambient high");
+      await c.expectText(VALUE("ambient low"), "273°", "ambient low −");
+      await c.expectText(VALUE("ambient high"), "274°", "ambient high −");
       await c.press("sheet.rangeOff", RANGE, "Off");
-      await c.expectShown(VALUE("grill low"), undefined, false, "grill range Off hides the limits");
+      await c.expectShown(VALUE("ambient low"), undefined, false, "ambient range Off hides the limits");
       await c.press("sheet.rangeOn", RANGE, "On");
-      await c.expectText(VALUE("grill low"), "273°", "grill range On keeps the limits");
+      await c.expectText(VALUE("ambient low"), "273°", "ambient range On keeps the limits");
 
       for (let i = 0; i < 6; i++) await c.press("stepper.minus.hold", ".stepper .icon-btn", "Lower rest minutes");
       await c.expectText(VALUE("rest minutes"), "0 min", "rest stops at 0 min");
@@ -470,10 +470,10 @@ const scenarios: Scenario[] = [
       eq(await c.title(), "Steak · Medium rare", "Save goes back to the detail view");
 
       await c.press("detail.changeTarget", ACTION, "Change target");
-      await c.page.eval(`sim.failNext.set("inkbird_cook/start_cook", { code: "invalid", message: "The grill minimum must be below the maximum" })`);
+      await c.page.eval(`sim.failNext.set("inkbird_cook/start_cook", { code: "invalid", message: "The ambient minimum must be below the maximum" })`);
       await c.press("sheet.go", ".go");
       await c.idle();
-      await c.expectText(".error", "The grill minimum must be below the maximum", "an error keeps the sheet open with the message");
+      await c.expectText(".error", "The ambient minimum must be below the maximum", "an error keeps the sheet open with the message");
       ok(!(await c.disabled(".go")), "Save works again after an error");
       await c.press("sheet.close", ".sheet .close", "Close");
       eq(await c.title(), "Steak · Medium rare", "Close goes back to the detail view");
@@ -631,9 +631,9 @@ const scenarios: Scenario[] = [
       eq(await c.texts(`${PRE}.on`), ["3°"], "pre-alarm default 3 °C");
       await c.press("sheet.preAlarm", PRE, "5°");
       await c.press("sheet.rangeOn", RANGE, "On");
-      await c.expectText(VALUE("grill low"), "107.2°", "grill low in °C");
-      await c.press("stepper.plus.hold", ".stepper .icon-btn", "Raise grill low");
-      await c.expectText(VALUE("grill low"), "107.5°", "grill low + in °C");
+      await c.expectText(VALUE("ambient low"), "107.2°", "ambient low in °C");
+      await c.press("stepper.plus.hold", ".stepper .icon-btn", "Raise ambient low");
+      await c.expectText(VALUE("ambient low"), "107.5°", "ambient low + in °C");
       await c.commands();
       await c.press("sheet.go", ".go");
       await c.expectCommands(

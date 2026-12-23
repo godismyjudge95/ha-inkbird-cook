@@ -163,7 +163,7 @@ async def test_sensors(hass, setup_entry) -> None:
     readings(hub, 40.0, 110.0)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.inkbird_int_14_bw_probe_1_food").state == "40.0"
-    assert hass.states.get("sensor.inkbird_int_14_bw_probe_1_grill").state == "110.0"
+    assert hass.states.get("sensor.inkbird_int_14_bw_probe_1_ambient").state == "110.0"
     assert hass.states.get("sensor.inkbird_int_14_bw_probe_1_cook").state == "idle"
     # A probe in the dock has no reading.
     assert hass.states.get("sensor.inkbird_int_14_bw_probe_2_food").state == "unknown"

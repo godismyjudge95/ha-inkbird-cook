@@ -39,7 +39,7 @@ export function status(p: ProbeView, now: number, unit: Unit): { text: string; t
   }
 }
 
-/** "low" below the grill range, "high" above it, "" inside or without one. */
+/** "low" below the ambient range, "high" above it, "" inside or without one. */
 export function ambientState(p: ProbeView): "" | "low" | "high" {
   const s = p.settings;
   if (!s || p.ambient_c === null) return "";
@@ -55,8 +55,8 @@ export function ambientLine(p: ProbeView, unit: Unit): TemplateResult | typeof n
     s && s.ambient_min_c !== null && s.ambient_max_c !== null
       ? html`<span class="range">${formatTemp(s.ambient_min_c, unit)}–${formatTemp(s.ambient_max_c, unit)}°</span>`
       : nothing;
-  return html`<div class="ambient ${ambientState(p)}" title="Grill">
-    <ha-icon icon="mdi:grill"></ha-icon><span class="num">${formatTemp(p.ambient_c, unit)}°</span>${range}
+  return html`<div class="ambient ${ambientState(p)}" title="Ambient">
+    <ha-icon icon="mdi:fire"></ha-icon><span class="num">${formatTemp(p.ambient_c, unit)}°</span>${range}
   </div>`;
 }
 

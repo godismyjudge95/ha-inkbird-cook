@@ -68,10 +68,10 @@ entities, the phone alerts, the log) and on the station (the alarms it was given
 
 1. Add the integration through its config flow; send alerts to a phone.
 2. The card shows four probes. The dock state is unknown until the station sends it. Probe 1 leaves the dock.
-3. Set a steak cook in the card: food, doneness, grill range, rest time. The station gets the alarm.
+3. Set a steak cook in the card: food, doneness, ambient range, rest time. The station gets the alarm.
 4. The steak heats up: pre-alarm, then target, on the card and on the phone.
 5. "Start rest" in the alert. The rest ends and the phone says so.
-6. Grill too hot on probe 2. Probe 3 loses its signal, and the alert comes after one minute.
+6. Ambient too hot on probe 2. Probe 3 loses its signal, and the alert comes after one minute.
 7. The station sleeps and wakes. The link comes back by itself, with one new session.
 8. Probe 1 goes back in the dock. After 10 seconds its cook ends and the station alarm clears.
 9. Stop the cook on probe 3 in the card.

@@ -71,7 +71,7 @@ def test_ambient_high_fires_and_rearms() -> None:
     assert kinds(cook.update(T0 + 360, 40.0, 136.0, True)) == [AlertKind.AMBIENT_HIGH]
 
 
-def test_ambient_low_waits_for_the_grill_to_heat_up() -> None:
+def test_ambient_low_waits_for_the_oven_or_grill_to_heat_up() -> None:
     cook = started(CookSettings(target_c=90.0, ambient_min_c=107.0))
     assert kinds(cook.update(T0 + 60, 30.0, 60.0, True)) == []
     assert kinds(cook.update(T0 + 120, 30.0, 110.0, True)) == []

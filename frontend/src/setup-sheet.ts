@@ -274,7 +274,7 @@ export class SetupSheet extends LitElement {
         </div>
         <div class="col">
           <section class="row">
-            <h3 class="section">Grill range</h3>
+            <h3 class="section">Ambient range</h3>
             <div class="chips">
               <button class="chip ${this._rangeOn ? "" : "on"}" @click=${() => (this._rangeOn = false)}>Off</button>
               <button class="chip ${this._rangeOn ? "on" : ""}" @click=${() => (this._rangeOn = true)}>On</button>
@@ -283,13 +283,13 @@ export class SetupSheet extends LitElement {
           ${this._rangeOn
             ? html`<section class="row">
                   <h3 class="section">Low</h3>
-                  ${this._stepper("grill low", `${formatTemp(this._rangeMin, u)}°`, (n) => {
+                  ${this._stepper("ambient low", `${formatTemp(this._rangeMin, u)}°`, (n) => {
                     this._rangeMin = Math.min(this._nudge(this._rangeMin, n), this._nudge(this._rangeMax, -1));
                   })}
                 </section>
                 <section class="row">
                   <h3 class="section">High</h3>
-                  ${this._stepper("grill high", `${formatTemp(this._rangeMax, u)}°`, (n) => {
+                  ${this._stepper("ambient high", `${formatTemp(this._rangeMax, u)}°`, (n) => {
                     this._rangeMax = Math.max(this._nudge(this._rangeMax, n), this._nudge(this._rangeMin, 1));
                   })}
                 </section>`

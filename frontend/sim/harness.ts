@@ -222,7 +222,7 @@ async function apply<T>(message: Record<string, unknown>): Promise<T> {
       const m = message as unknown as StartCook;
       if (!probe) throw { code: "not_found", message: "No such probe." };
       if (m.ambient_min_c !== undefined && m.ambient_max_c !== undefined && m.ambient_min_c >= m.ambient_max_c) {
-        throw { code: "invalid", message: "The grill minimum must be below the maximum" };
+        throw { code: "invalid", message: "The ambient minimum must be below the maximum" };
       }
       probe.settings = {
         target_c: m.target_c,

@@ -180,7 +180,7 @@ async def ws_start_cook(
         return
     low, high = msg["ambient_min_c"], msg["ambient_max_c"]
     if low is not None and high is not None and low >= high:
-        connection.send_error(msg["id"], "invalid", "The grill minimum must be below the maximum")
+        connection.send_error(msg["id"], "invalid", "The ambient minimum must be below the maximum")
         return
     settings = CookSettings(
         target_c=msg["target_c"],

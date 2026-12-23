@@ -59,7 +59,7 @@ describe("status", () => {
 });
 
 describe("ambientState", () => {
-  test("outside the grill range", () => {
+  test("outside the ambient range", () => {
     expect(ambientState(base)).toBe("");
     expect(ambientState({ ...base, ambient_c: 140 })).toBe("high");
     expect(ambientState({ ...base, ambient_c: 90 })).toBe("low");

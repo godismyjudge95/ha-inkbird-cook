@@ -104,7 +104,7 @@ export class DetailView extends LitElement {
             ${this.history?.length === 0 ? html`<div class="chart-note">No readings yet</div>` : nothing}
           </div>
           <div class="legend">
-            <span><i class="food"></i>Food</span><span><i class="amb"></i>Grill</span>
+            <span><i class="food"></i>Food</span><span><i class="amb"></i>Ambient</span>
             ${s ? html`<span><i class="tgt"></i>Target</span>` : nothing}
           </div>
           ${s ? this._stats(p) : nothing}
@@ -128,7 +128,7 @@ export class DetailView extends LitElement {
     rows.push(["Target", `${formatTemp(s.target_c, u)}°`]);
     rows.push(["Pre-alarm", s.pre_alarm_c > 0 ? `${formatDelta(s.pre_alarm_c, u)} before` : "Off"]);
     rows.push([
-      "Grill range",
+      "Ambient range",
       s.ambient_min_c !== null && s.ambient_max_c !== null
         ? `${formatTemp(s.ambient_min_c, u)}–${formatTemp(s.ambient_max_c, u)}°`
         : "Off",

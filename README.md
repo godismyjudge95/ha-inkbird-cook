@@ -8,23 +8,24 @@ timer, and one dashboard card for a wall tablet or a phone.
 ![The card on a tablet: a steak, a brisket, a resting pork tenderloin and a probe in the dock](docs/screenshots/tablet.png)
 
 **The card:**
-- A tile for each probe: food temperature on a gauge to the target, grill
+- A tile for each probe: food temperature on a gauge to the target, ambient
   temperature and range, probe battery, and the state of the cook ("Done in
   10 min", "Ready — take it off", "Resting 3:58"). A probe in the dock shows
   its charge.
-- A tap on a tile opens the cook: a large gauge, a graph of food, grill and
+- A tap on a tile opens the cook: a large gauge, a graph of food, ambient and
   target since the start, and the times (started, elapsed, done at, rest left,
   peak while resting).
 - "Set cook" in three steps: the food (18 presets and Custom), the doneness,
-  then the target, pre-alarm, rest time, grill range and a label. A preset sets
+  then the target, pre-alarm, rest time, ambient range and a label. A preset sets
   the target and the rest time; you can change both.
 - Alerts at the top of the card, with a beep: almost at target, target
-  reached, grill too hot or too cool, probe signal lost, rest done. The target
+  reached, ambient too hot or too cool, probe signal lost, rest done. The target
   alert has a "Start rest" button.
 - On a phone (a narrow card) the tiles and the cook view stack in one column.
 
 **The integration:**
-- Reads the food and grill (ambient) temperature of each probe, the batteries,
+- Reads the food temperature (tip) and the ambient temperature (handle: the
+  oven, smoker or grill) of each probe, the batteries,
   and whether each probe is in the dock.
 - Runs one cook per probe. It estimates when each cook reaches its target, from
   the rate of rise over the last 10 minutes.
@@ -42,7 +43,7 @@ timer, and one dashboard card for a wall tablet or a phone.
 | --- | --- |
 | ![A brisket after 8 hours: gauge, graph through the stall, and the cook times](docs/screenshots/detail.png) | ![The food presets](docs/screenshots/setup-food.png) |
 | **Cook settings** | **Alerts** |
-| ![Target, pre-alarm, rest time, grill range and label](docs/screenshots/setup-settings.png) | ![Target reached and almost at target alerts above the tiles](docs/screenshots/alert.png) |
+| ![Target, pre-alarm, rest time, ambient range and label](docs/screenshots/setup-settings.png) | ![Target reached and almost at target alerts above the tiles](docs/screenshots/alert.png) |
 
 | Phone | Phone, cook view |
 | --- | --- |
@@ -123,7 +124,7 @@ The device is "Inkbird INT-14-BW".
 | Entity | |
 | --- | --- |
 | `sensor.inkbird_int_14_bw_probe_N_food` | Food (tip) temperature of probe N. |
-| `sensor.inkbird_int_14_bw_probe_N_grill` | Grill (handle) temperature of probe N. |
+| `sensor.inkbird_int_14_bw_probe_N_ambient` | Ambient (handle) temperature of probe N: the oven, smoker or grill. Installs from before 0.1.10 keep the ID `…_grill`. |
 | `sensor.inkbird_int_14_bw_probe_N_cook` | The cook phase: not cooking, cooking, almost ready, ready, resting, done. |
 | `sensor.inkbird_int_14_bw_probe_N_ready_at` | When the cook reaches its target (estimate). |
 | `sensor.inkbird_int_14_bw_probe_N_battery` | Probe battery (diagnostic). |
