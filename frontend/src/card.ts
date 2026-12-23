@@ -1,8 +1,9 @@
 import { LitElement, type TemplateResult, css, html, nothing } from "lit";
-import { Beeper, alertBanner } from "./alarm";
+import { Beeper, alertBanner, alertStyles } from "./alarm";
 import "./detail-view";
+import { trackHeaderHeight } from "./ha-header";
 import type { HomeAssistant } from "./ha-types";
-import { isActive, wsError } from "./probe";
+import { batteryIcon, isActive, wsError } from "./probe";
 import "./setup-sheet";
 import { shared, tokens } from "./styles";
 import { tile, tileStyles } from "./tile";
@@ -94,8 +95,17 @@ class InkbirdCookCard extends LitElement {
     return { type: "custom:inkbird-cook-card" };
   }
 
+  private _stopHeaderTracking?: () => void;
+
+  // Home Assistant sets this on the card of a panel view: the card then fills
+  // the height under the header, as the Camera Hub card does.
+  set isPanel(panel: boolean) {
+    this.toggleAttribute("panel", panel);
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
+    this._stopHeaderTracking = trackHeaderHeight(this);
     this.addEventListener("pointerdown", this._unlockSound);
     this._subscribe();
     this._syncTimer();
@@ -103,6 +113,7 @@ class InkbirdCookCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._stopHeaderTracking?.();
     this.removeEventListener("pointerdown", this._unlockSound);
     this._unsubscribe?.then((unsubscribe) => unsubscribe()).catch(() => undefined);
     this._unsubscribe = undefined;
@@ -282,7 +293,12 @@ class InkbirdCookCard extends LitElement {
       ${s
         ? alertBanner(s.alerts, { dismiss: this._dismiss, startRest: this._restFromAlert, dismissAll: this._dismissAll })
         : nothing}
-      ${this._notice ? html`<div class="notice" role="status">${this._notice}</div>` : nothing}
+      ${s && !s.connected
+        ? html`<div class="notice"><ha-icon icon="mdi:sleep"></ha-icon>Station asleep. Press its button to wake it.</div>`
+        : nothing}
+      ${this._notice
+        ? html`<div class="notice warn" role="status"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${this._notice}</div>`
+        : nothing}
       ${this._error
         ? html`<div class="msg">${this._error}</div>`
         : !s
@@ -291,17 +307,27 @@ class InkbirdCookCard extends LitElement {
     </div>`;
   }
 
+  // One quiet row, as Camera Hub's section heads: a label on the left, the
+  // station's state on the right.
   private _header(s: Snapshot | null): TemplateResult {
-    const soundHint = this._config.alarm_sound !== false && !this._soundReady;
+    const soundOff = this._config.alarm_sound !== false && !this._soundReady;
     return html`<header>
-      <h1>Cook</h1>
+      <span class="section">Probes</span>
       ${s
-        ? html`<span class="link ${s.connected ? "on" : "off"}"><i></i>${s.connected ? "Connected" : "Offline"}</span>
+        ? html`<span class="stat ${s.connected ? "" : "off"}">
+              <ha-icon icon=${s.connected ? "mdi:wifi" : "mdi:wifi-off"}></ha-icon>${s.connected ? "Station" : "Offline"}
+            </span>
             ${s.station_battery !== null
-              ? html`<span class="station num">Station ${s.station_battery}%</span>`
+              ? html`<span class="stat num" title="Station battery">
+                  <ha-icon icon=${batteryIcon(s.station_battery, false)}></ha-icon>${s.station_battery}%
+                </span>`
               : nothing}`
         : nothing}
-      ${soundHint ? html`<span class="hint">Tap to enable alarm sound</span>` : nothing}
+      ${soundOff
+        ? html`<button class="chip" @click=${this._unlockSound}>
+            <ha-icon icon="mdi:volume-off"></ha-icon>Enable sound
+          </button>`
+        : nothing}
     </header>`;
   }
 
@@ -350,66 +376,66 @@ class InkbirdCookCard extends LitElement {
     tokens,
     shared,
     tileStyles,
+    alertStyles,
     css`
       :host {
+        --ic-header: calc(var(--header-height, 56px) + var(--safe-area-inset-top, 0px));
         container-type: inline-size;
       }
       .card {
         display: flex;
         flex-direction: column;
-        gap: 12px;
-        padding: 12px;
-        border-radius: var(--ha-card-border-radius, 12px);
+        gap: var(--ic-gap);
+        padding: var(--ic-gap);
+        border-radius: var(--ic-radius-main);
         background: var(--ic-bg);
+      }
+      :host([panel]) .card {
+        min-height: calc(100dvh - var(--ic-header));
       }
       header {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 6px 16px;
-        padding: 2px 6px;
-        min-height: 40px;
+        gap: 8px 16px;
+        min-height: 36px;
+        padding: 0 2px;
       }
-      h1 {
-        margin: 0 auto 0 0;
-        font-size: 26px;
-        font-weight: 750;
+      header .section {
+        margin-right: auto;
       }
-      .link {
-        display: flex;
+      .stat {
+        display: inline-flex;
         align-items: center;
-        gap: 8px;
-        font-size: 15px;
+        gap: 6px;
+        font-size: 13px;
         font-weight: 600;
+        color: var(--ic-text-2);
+        --mdc-icon-size: 18px;
       }
-      .link i {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--ic-hairline);
+        border-radius: 999px;
+        background: var(--ic-surface);
+        color: var(--ic-text-2);
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        --mdc-icon-size: 18px;
       }
-      .link.on i {
-        background: var(--ic-green);
-      }
-      .link.off {
-        color: var(--ic-red);
-      }
-      .link.off i {
-        background: var(--ic-red);
-      }
-      .station {
-        font-size: 15px;
-        color: var(--ic-muted);
-      }
-      .hint {
-        order: 5;
-        flex-basis: 100%;
-        font-size: 14px;
-        color: var(--ic-amber);
-      }
+      /* The tiles share the height of the panel, up to a sensible size. */
       .grid {
+        flex: 1;
         display: grid;
-        gap: 12px;
+        gap: var(--ic-gap);
         grid-template-columns: minmax(0, 420px);
+
         justify-content: center;
       }
       inkbird-cook-setup {
@@ -422,12 +448,6 @@ class InkbirdCookCard extends LitElement {
           grid-template-columns: repeat(2, minmax(0, 420px));
         }
       }
-      @container (min-width: 760px) {
-        .hint {
-          order: 0;
-          flex-basis: auto;
-        }
-      }
       @container (min-width: 880px) {
         .grid {
           grid-template-columns: repeat(4, minmax(0, 420px));
@@ -435,94 +455,32 @@ class InkbirdCookCard extends LitElement {
       }
       @container (min-width: 1400px) {
         .grid {
-          --gauge-max: 270px;
+          --gauge-max: 320px;
         }
       }
       .msg {
         padding: 48px 16px;
         text-align: center;
-        color: var(--ic-muted);
-        font-size: 18px;
+        color: var(--ic-text-2);
+        font-size: 16px;
       }
       .notice {
-        padding: 12px 16px;
-        border-radius: 12px;
-        background: rgba(255, 176, 32, 0.14);
-        color: var(--ic-amber);
-        font-weight: 600;
-      }
-      .alerts {
-        position: sticky;
-        top: var(--header-height, 0px);
-        z-index: 2;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .alert {
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
-        gap: 12px 14px;
-        padding: 12px 14px 12px 16px;
-        border-radius: 16px;
-        color: #fff;
-        animation: flash 1.4s ease-in-out infinite alternate;
+        gap: 10px;
+        min-height: 44px;
+        padding: 8px 14px;
+        border-radius: var(--ic-radius-tile);
+        border: 1px solid var(--ic-hairline);
+        background: var(--ic-surface);
+        color: var(--ic-text-2);
+        font-size: 14px;
+        font-weight: 500;
+        --mdc-icon-size: 20px;
       }
-      .alert.red {
-        --tone: #d92d2d;
-        --tone-2: #a51d1d;
-      }
-      .alert.amber {
-        --tone: #d98a00;
-        --tone-2: #a86a00;
-      }
-      .alert.green {
-        --tone: #1f9d55;
-        --tone-2: #157a40;
-      }
-      @keyframes flash {
-        from {
-          background: var(--tone);
-        }
-        to {
-          background: var(--tone-2);
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .alert {
-          animation: none;
-          background: var(--tone);
-        }
-      }
-      .alert .badge {
-        box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9);
-      }
-      .alert-msg {
-        flex: 1 1 200px;
-        font-size: 20px;
-        font-weight: 700;
-      }
-      .alert-actions {
-        display: flex;
-        gap: 8px;
-        margin-left: auto;
-      }
-      .alert .btn {
-        background: rgba(0, 0, 0, 0.25);
-        border-color: rgba(255, 255, 255, 0.35);
-        color: #fff;
-      }
-      .alert .btn.solid {
-        background: #fff;
-        color: #111;
-      }
-      .alert-all {
-        display: flex;
-        justify-content: flex-end;
-      }
-      .alert-all .btn {
-        background: var(--ic-raised);
+      .notice.warn {
+        color: var(--ic-amber);
+        border-color: rgba(255, 176, 32, 0.3);
       }
       /* Short landscape screens: the wall tablet shows the card in about 672 px. */
       @media (max-height: 760px) {
@@ -531,16 +489,10 @@ class InkbirdCookCard extends LitElement {
           padding: 8px;
         }
         header {
-          min-height: 36px;
-        }
-        h1 {
-          font-size: 22px;
+          min-height: 32px;
         }
         .alert {
-          padding: 8px 10px 8px 14px;
-        }
-        .alert-msg {
-          font-size: 18px;
+          padding: 8px 8px 8px 10px;
         }
       }
     `,

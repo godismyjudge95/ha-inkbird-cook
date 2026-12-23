@@ -43,15 +43,13 @@ export interface GaugeProps {
   start: number;
   target: number | null;
   preAlarm: number;
-  /** Large text in the centre and the line under it. */
-  main: string;
-  sub: string;
   pulse?: boolean;
 }
 
 const C = 100;
-const R = 84;
+const R = 86;
 
+/** The arc only; the card puts the text in its centre with HTML. */
 export function gauge(p: GaugeProps): SVGTemplateResult {
   const f = p.target === null ? 0 : fraction(p.value, p.start, p.target);
   const end = START + SWEEP;
@@ -59,14 +57,12 @@ export function gauge(p: GaugeProps): SVGTemplateResult {
     p.target !== null && p.preAlarm > 0 && p.target - p.preAlarm > p.start
       ? angleAt(fraction(p.target - p.preAlarm, p.start, p.target))
       : null;
-  const inner = tick === null ? null : polar(C, C, R - 13, tick);
-  const outer = tick === null ? null : polar(C, C, R + 13, tick);
-  return svg`<svg class="gauge" viewBox="0 0 200 200" role="img" aria-label=${`${p.main} ${p.sub}`}>
-    ${p.pulse ? svg`<circle class="pulse" cx=${C} cy=${C} r=${R} fill="none" stroke=${p.color} stroke-width="12"></circle>` : nothing}
-    <path d=${arcPath(C, C, R, START, end)} fill="none" stroke="var(--ic-track)" stroke-width="14" stroke-linecap="round"></path>
-    ${f > 0 ? svg`<path d=${arcPath(C, C, R, START, angleAt(f))} fill="none" stroke=${p.color} stroke-width="14" stroke-linecap="round"></path>` : nothing}
-    ${inner && outer ? svg`<line x1=${inner.x} y1=${inner.y} x2=${outer.x} y2=${outer.y} stroke="var(--ic-fg)" stroke-width="3" stroke-linecap="round"></line>` : nothing}
-    <text x=${C} y="108" text-anchor="middle" class="g-main">${p.main}</text>
-    <text x=${C} y="140" text-anchor="middle" class="g-sub">${p.sub}</text>
+  const inner = tick === null ? null : polar(C, C, R - 11, tick);
+  const outer = tick === null ? null : polar(C, C, R + 11, tick);
+  return svg`<svg class="gauge" viewBox="0 0 200 200" aria-hidden="true">
+    ${p.pulse ? svg`<circle class="pulse" cx=${C} cy=${C} r=${R} fill="none" stroke=${p.color} stroke-width="10"></circle>` : nothing}
+    <path d=${arcPath(C, C, R, START, end)} fill="none" stroke="var(--ic-track)" stroke-width="12" stroke-linecap="round"></path>
+    ${f > 0 ? svg`<path d=${arcPath(C, C, R, START, angleAt(f))} fill="none" stroke=${p.color} stroke-width="12" stroke-linecap="round"></path>` : nothing}
+    ${inner && outer ? svg`<line x1=${inner.x} y1=${inner.y} x2=${outer.x} y2=${outer.y} stroke="var(--ic-text)" stroke-width="3" stroke-linecap="round"></line>` : nothing}
   </svg>`;
 }

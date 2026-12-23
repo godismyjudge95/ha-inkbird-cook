@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { probeLabel, startTemp } from "../src/probe";
+import { batteryIcon, probeTitle, startTemp } from "../src/probe";
 import { ambientState, status } from "../src/tile";
 import type { Food, ProbeView } from "../src/types";
 
@@ -66,11 +66,26 @@ describe("ambientState", () => {
   });
 });
 
-describe("probeLabel", () => {
-  test("label, else food and doneness, else probe number", () => {
-    expect(probeLabel(base, foods)).toBe("Steak · Medium rare");
-    expect(probeLabel({ ...base, settings: { ...base.settings!, label: "Ribeye" } }, foods)).toBe("Ribeye");
-    expect(probeLabel({ ...base, settings: null, phase: "idle" }, foods)).toBe("Probe 1");
+describe("probeTitle", () => {
+  test("label, else food and doneness, else the probe state", () => {
+    expect(probeTitle(base, foods)).toBe("Steak · Medium rare");
+    expect(probeTitle({ ...base, settings: { ...base.settings!, label: "Ribeye" } }, foods)).toBe("Ribeye");
+    expect(probeTitle({ ...base, settings: { ...base.settings!, food: "" } }, foods)).toBe("Custom cook");
+    const idle = { ...base, settings: null, phase: "idle" as const };
+    expect(probeTitle(idle, foods)).toBe("No cook");
+    expect(probeTitle({ ...idle, charging: true }, foods)).toBe("In dock");
+    expect(probeTitle({ ...idle, connected: false }, foods)).toBe("No probe");
+  });
+});
+
+describe("batteryIcon", () => {
+  test("steps of 10 %", () => {
+    expect(batteryIcon(100, false)).toBe("mdi:battery");
+    expect(batteryIcon(64, false)).toBe("mdi:battery-60");
+    expect(batteryIcon(3, false)).toBe("mdi:battery-outline");
+    expect(batteryIcon(97, true)).toBe("mdi:battery-charging-100");
+    expect(batteryIcon(42, true)).toBe("mdi:battery-charging-40");
+    expect(batteryIcon(0, true)).toBe("mdi:battery-charging-outline");
   });
 });
 

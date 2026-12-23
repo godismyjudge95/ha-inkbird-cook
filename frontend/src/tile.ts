@@ -1,7 +1,6 @@
 import { type TemplateResult, css, html, nothing } from "lit";
 import { gauge } from "./gauge";
-import { flame } from "./icons";
-import { probeColor, probeLabel, startTemp } from "./probe";
+import { batteryIcon, probeColor, probeTitle, startTemp } from "./probe";
 import { countdown, etaText } from "./time";
 import type { Food, ProbeView, Sample } from "./types";
 import { type Unit, formatTemp } from "./units";
@@ -49,38 +48,65 @@ export function ambientState(p: ProbeView): "" | "low" | "high" {
   return "";
 }
 
-export function ambientLine(p: ProbeView, unit: Unit): TemplateResult {
+export function ambientLine(p: ProbeView, unit: Unit): TemplateResult | typeof nothing {
+  if (p.ambient_c === null || p.charging) return nothing;
   const s = p.settings;
   const range =
     s && s.ambient_min_c !== null && s.ambient_max_c !== null
       ? html`<span class="range">${formatTemp(s.ambient_min_c, unit)}–${formatTemp(s.ambient_max_c, unit)}°</span>`
       : nothing;
-  return html`<div class="ambient ${ambientState(p)}">
-    ${flame}<span class="num">${formatTemp(p.ambient_c, unit)}°</span>${range}
+  return html`<div class="ambient ${ambientState(p)}" title="Grill">
+    <ha-icon icon="mdi:grill"></ha-icon><span class="num">${formatTemp(p.ambient_c, unit)}°</span>${range}
   </div>`;
 }
 
-export function probeGauge(p: ProbeView, ctx: Pick<TileContext, "unit" | "history">): TemplateResult {
+// In the dock, the gauge shows the charge instead.
+export function batteryLevel(p: ProbeView): TemplateResult | typeof nothing {
+  if (p.battery === null || p.charging) return nothing;
+  return html`<span class="batt num" title="Probe battery">
+    <ha-icon icon=${batteryIcon(p.battery, p.charging)}></ha-icon>${p.battery}%
+  </span>`;
+}
+
+// The centre of the gauge: the food temperature and target, or what is in
+// the way of a reading. Never a dash placeholder.
+function gaugeCentre(p: ProbeView, unit: Unit): TemplateResult {
   const target = p.settings?.target_c ?? null;
+  if (p.charging) {
+    return html`<ha-icon class="g-icon" icon=${batteryIcon(p.battery ?? 0, true)}></ha-icon>
+      ${p.battery === null ? nothing : html`<span class="g-charge num">${p.battery}%</span>`}
+      <span class="g-note">Charging</span>`;
+  }
+  if (!p.connected) {
+    return html`<ha-icon class="g-icon" icon="mdi:thermometer-off"></ha-icon><span class="g-note">No signal</span>`;
+  }
+  if (p.food_c === null) return html`<span class="g-note">No reading</span>`;
+  return html`<span class="g-main num">${formatTemp(p.food_c, unit)}°</span>
+    ${target === null ? nothing : html`<span class="g-sub num">Target ${formatTemp(target, unit)}°</span>`}`;
+}
+
+export function probeGauge(p: ProbeView, ctx: Pick<TileContext, "unit" | "history">): TemplateResult {
   const live = p.connected && !p.charging;
-  return html`${gauge({
-    color: probeColor(p.probe),
-    value: live ? p.food_c : null,
-    start: startTemp(p, ctx.history),
-    target,
-    preAlarm: p.settings?.pre_alarm_c ?? 0,
-    main: live ? `${formatTemp(p.food_c, ctx.unit)}°` : "—",
-    sub: target === null ? "No target" : `Target ${formatTemp(target, ctx.unit)}°`,
-    pulse: p.phase === "ready",
-  })}`;
+  return html`<div class="gauge-box">
+    ${gauge({
+      color: probeColor(p.probe),
+      value: live ? p.food_c : null,
+      start: startTemp(p, ctx.history),
+      target: p.settings?.target_c ?? null,
+      preAlarm: p.settings?.pre_alarm_c ?? 0,
+      pulse: p.phase === "ready",
+    })}
+    <div class="g-centre">${gaugeCentre(p, ctx.unit)}</div>
+  </div>`;
 }
 
 export function tile(p: ProbeView, ctx: TileContext): TemplateResult {
   const st = status(p, ctx.now, ctx.unit);
-  const dim = p.charging || (!p.connected && p.phase === "idle");
+  const cooking = p.phase !== "idle";
+  const canCook = !cooking && p.connected && !p.charging;
   const open = () => ctx.open(p.probe);
   return html`<div
-    class="tile ${dim ? "dim" : ""} ${p.phase}"
+    class="tile ${p.phase}"
     style="--c:${probeColor(p.probe)}"
     role="button"
     tabindex="0"
@@ -90,24 +116,26 @@ export function tile(p: ProbeView, ctx: TileContext): TemplateResult {
   >
     <div class="tile-head">
       <span class="badge">${p.probe}</span>
-      <span class="label">${probeLabel(p, ctx.foods)}</span>
-      ${p.battery !== null ? html`<span class="batt num">${p.battery}%</span>` : nothing}
+      <span class="title ${p.settings ? "" : "quiet"}">${probeTitle(p, ctx.foods)}</span>
+      ${batteryLevel(p)}
     </div>
-    <div class="tile-gauge">${probeGauge(p, ctx)}</div>
-    ${ambientLine(p, ctx.unit)}
-    <div class="status ${st.tone} num">${st.text}</div>
-    ${st.note ? html`<div class="status-note num">${st.note}</div>` : nothing}
-    ${p.phase === "idle" && !dim
+    <div class="tile-mid"><div class="tile-gauge">${probeGauge(p, ctx)}</div></div>
+    <div class="tile-foot">
+      ${ambientLine(p, ctx.unit)}
+      ${cooking ? html`<div class="status ${st.tone} num">${st.text}</div>` : nothing}
+      ${cooking && st.note ? html`<div class="status-note num">${st.note}</div>` : nothing}
+      ${canCook
       ? html`<button
-          class="btn solid set"
+          class="pill primary set"
           @click=${(e: Event) => {
             e.stopPropagation();
             ctx.setCook(p.probe);
           }}
         >
-          Set cook
+          <ha-icon icon="mdi:plus"></ha-icon>Set cook
         </button>`
-      : nothing}
+        : nothing}
+    </div>
   </div>`;
 }
 
@@ -116,95 +144,149 @@ export const tileStyles = css`
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 14px 16px 16px;
-    border-radius: var(--ic-radius);
+    gap: 8px;
+    padding: 12px 14px 14px;
+    border-radius: var(--ic-radius-tile);
     background: var(--ic-surface);
-    border: 1px solid var(--ic-line);
-    border-top: 4px solid var(--c);
+    border: 1px solid var(--ic-hairline);
     cursor: pointer;
     min-width: 0;
-    -webkit-tap-highlight-color: transparent;
+    max-height: 640px;
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    transition:
+      outline-color 150ms,
+      transform 100ms;
   }
   .tile:active {
-    background: var(--ic-raised);
-  }
-  .tile.dim {
-    opacity: 0.5;
+    transform: scale(0.98);
   }
   .tile.ready {
-    border-color: var(--ic-green);
-    box-shadow: 0 0 0 2px var(--ic-green) inset;
+    outline-color: var(--ic-green);
   }
   .tile-head {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 32px;
+    min-height: 28px;
   }
-  .label {
+  .title {
     flex: 1;
     min-width: 0;
-    font-size: 18px;
-    font-weight: 650;
+    font-size: 15px;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .batt {
-    color: var(--ic-muted);
-    font-size: 14px;
+  .title.quiet {
+    color: var(--ic-text-2);
   }
-  /* The gauge also shrinks with the screen height, so the grid fits short
-     landscape screens such as a wall tablet without a scroll. */
+  .batt {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--ic-text-2);
+    font-size: 13px;
+    font-weight: 600;
+    --mdc-icon-size: 18px;
+  }
+  /* The gauge takes the free height of a tall tile, centred. The foot has
+     the same height in every tile, so the gauges of a row line up. */
+  .tile-mid {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: -10px;
+  }
   .tile-gauge {
     width: min(100%, var(--gauge-max, 230px), max(150px, calc(100vh - 392px)));
-    margin: 4px auto -14px;
+  }
+  .gauge-box {
+    position: relative;
+    container-type: inline-size;
+  }
+  .g-centre {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1cqw;
+    padding-top: 2cqw;
+    pointer-events: none;
+  }
+  .g-main {
+    font-size: 24cqw;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .g-sub {
+    font-size: 8cqw;
+    font-weight: 500;
+    color: var(--ic-text-2);
+  }
+  .g-icon {
+    --mdc-icon-size: 18cqw;
+    color: var(--ic-text-3);
+  }
+  .g-charge {
+    font-size: 13cqw;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--ic-text-2);
+  }
+  .g-note {
+    font-size: 8cqw;
+    font-weight: 500;
+    color: var(--ic-text-2);
+  }
+  .tile-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-height: 80px;
   }
   .ambient {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    font-size: 18px;
+    font-size: 15px;
     font-weight: 600;
-    color: var(--ic-muted);
-  }
-  .ambient .glyph {
-    width: 20px;
-    height: 20px;
-    color: var(--ic-amber);
+    color: var(--ic-text-2);
+    --mdc-icon-size: 18px;
   }
   .ambient .range {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 500;
-    color: var(--ic-faint);
-    margin-left: 4px;
+    color: var(--ic-text-3);
+    margin-left: 2px;
   }
   .ambient.low,
   .ambient.low .range {
     color: var(--ic-amber);
   }
   .ambient.high,
-  .ambient.high .range,
-  .ambient.high .glyph {
+  .ambient.high .range {
     color: var(--ic-red);
   }
   .status {
     text-align: center;
-    font-size: 20px;
-    font-weight: 700;
-    min-height: 28px;
+    font-size: 17px;
+    font-weight: 600;
   }
   .status-note {
-    margin-top: -6px;
     text-align: center;
-    font-size: 15px;
-    color: var(--ic-muted);
+    font-size: 13px;
+    color: var(--ic-text-2);
   }
   .status.muted {
-    color: var(--ic-muted);
-    font-weight: 600;
+    color: var(--ic-text-2);
   }
   .status.red {
     color: var(--ic-red);
@@ -216,7 +298,13 @@ export const tileStyles = css`
     color: var(--ic-green);
   }
   .set {
-    margin-top: 4px;
     width: 100%;
+    margin-top: 4px;
+  }
+  /* One column: no row to line up with. */
+  @container (max-width: 499px) {
+    .tile-foot {
+      min-height: 0;
+    }
   }
 `;

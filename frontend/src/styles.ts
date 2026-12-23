@@ -1,27 +1,32 @@
 import { css } from "lit";
 
-// The card keeps its own dark surface whatever the Home Assistant theme is.
+// Design tokens, the same as the Camera Hub card's, so both cards look like one
+// product. Dark by design: the card is meant for an always-on wall tablet.
 export const tokens = css`
   :host {
-    --ic-bg: #0b0c0f;
-    --ic-surface: #15171c;
-    --ic-raised: #20232a;
-    --ic-press: #2b2f38;
-    --ic-fg: #f4f5f7;
-    --ic-muted: rgba(244, 245, 247, 0.66);
-    --ic-faint: rgba(244, 245, 247, 0.42);
-    --ic-line: rgba(244, 245, 247, 0.1);
-    --ic-track: #2a2d35;
-    --ic-grid: rgba(244, 245, 247, 0.07);
-    --ic-red: #ff4b4b;
+    --ic-bg: #0b0d10;
+    --ic-surface: #15181d;
+    --ic-raised: #1e2228;
+    --ic-press: #272c33;
+    --ic-text: #e8eaed;
+    --ic-text-2: rgba(232, 234, 237, 0.6);
+    --ic-text-3: rgba(232, 234, 237, 0.4);
+    --ic-hairline: rgba(255, 255, 255, 0.06);
+    --ic-track: rgba(255, 255, 255, 0.08);
+    --ic-grid: rgba(255, 255, 255, 0.06);
+    --ic-accent: #4c8dff;
+    --ic-red: #ff453a;
     --ic-amber: #ffb020;
-    --ic-green: #3ddc84;
-    --ic-radius: 18px;
-    --ic-font: var(--ha-font-family-body, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+    --ic-green: #32d74b;
+    --ic-radius-main: 16px;
+    --ic-radius-tile: 12px;
+    --ic-gap: 12px;
+    --ic-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     display: block;
-    color: var(--ic-fg);
+    color: var(--ic-text);
     font-family: var(--ic-font);
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
 `;
 
@@ -38,60 +43,77 @@ export const shared = css`
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
-  .btn {
-    min-height: 56px;
-    padding: 0 22px;
-    border-radius: 14px;
-    border: 1px solid var(--ic-line);
-    background: var(--ic-raised);
-    font-size: 17px;
+  /* Small uppercase section labels, as "RECENT ALERTS" in Camera Hub. */
+  .section {
+    font-size: 12px;
     font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ic-text-2);
   }
-  .btn:active {
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 18px;
+    border: 1px solid var(--ic-hairline);
+    border-radius: 999px;
+    background: var(--ic-raised);
+    color: var(--ic-text);
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    --mdc-icon-size: 20px;
+  }
+  .pill:active {
     background: var(--ic-press);
   }
-  .btn.solid {
-    background: var(--c, var(--ic-fg));
-    border-color: transparent;
-    color: #0b0c0f;
-  }
-  .btn.danger {
-    background: var(--ic-red);
-    border-color: transparent;
+  .pill.primary {
+    background: var(--ic-accent);
+    border-color: var(--ic-accent);
     color: #fff;
   }
-  .btn:disabled {
+  .pill.danger {
+    background: var(--ic-red);
+    border-color: var(--ic-red);
+    color: #fff;
+  }
+  .pill:disabled {
     opacity: 0.45;
     cursor: default;
   }
   .icon-btn {
-    width: 56px;
-    height: 56px;
-    flex: none;
-    border-radius: 50%;
-    border: 1px solid var(--ic-line);
-    background: var(--ic-raised);
     display: grid;
     place-items: center;
+    flex: none;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ic-raised);
+    color: var(--ic-text);
     cursor: pointer;
+    --mdc-icon-size: 22px;
   }
-  .icon-btn svg {
-    width: 26px;
-    height: 26px;
+  .icon-btn:active {
+    background: var(--ic-press);
   }
   .badge {
     display: inline-grid;
     place-items: center;
     flex: none;
-    width: 32px;
-    height: 32px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     background: var(--c);
-    color: #0b0c0f;
-    font-weight: 800;
-    font-size: 17px;
+    color: #0b0d10;
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
   }
   .gauge {
     display: block;
@@ -99,37 +121,24 @@ export const shared = css`
     height: auto;
     overflow: visible;
   }
-  .gauge .g-main {
-    fill: var(--ic-fg);
-    font-size: 50px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -1px;
-  }
-  .gauge .g-sub {
-    fill: var(--ic-muted);
-    font-size: 17px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
   .gauge .pulse {
     transform-origin: 100px 100px;
     animation: pulse 1.6s ease-out infinite;
   }
   @keyframes pulse {
     from {
-      opacity: 0.55;
+      opacity: 0.5;
       transform: scale(1);
     }
     to {
       opacity: 0;
-      transform: scale(1.16);
+      transform: scale(1.14);
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .gauge .pulse {
       animation: none;
-      opacity: 0.25;
+      opacity: 0.2;
     }
   }
 `;

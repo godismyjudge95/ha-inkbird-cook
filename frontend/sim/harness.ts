@@ -3,8 +3,10 @@
 // ?setup=N for the setup of probe N, ?sound=0 to turn the alarm sound off,
 // ?w=1280&h=672 to frame the card area of a screen (the view scrolls inside
 // it; set the browser to w × h+56, plus 256 px with ?sidebar=1),
-// ?stationfail=1 to fail the station alarm on start_cook.
+// ?stationfail=1 to fail the station alarm on start_cook, ?offline=1 for an
+// asleep station with all probes in the dock.
 
+import "./icons";
 import "../src/card";
 import type { HomeAssistant } from "../src/ha-types";
 import type { AlertView, ProbeView, Sample, Snapshot, StartCook } from "../src/types";
@@ -126,8 +128,21 @@ let alerts: AlertView[] = [
 ];
 
 const listeners = new Set<(s: Snapshot) => void>();
+if (params.has("offline")) {
+  alerts = [];
+  for (const p of probes) {
+    Object.assign(p, { ...empty, food_c: null, ambient_c: null, charging: true, battery: 100, phase: "idle" });
+    Object.assign(p, { settings: null, started_at: null, sample: null });
+  }
+}
+
 function publish(): void {
-  const snapshot: Snapshot = { connected: true, station_battery: 78, probes: structuredClone(probes), alerts: [...alerts] };
+  const snapshot: Snapshot = {
+    connected: !params.has("offline"),
+    station_battery: 97,
+    probes: structuredClone(probes),
+    alerts: [...alerts],
+  };
   for (const l of listeners) l(snapshot);
 }
 
@@ -194,6 +209,8 @@ const card = document.createElement("inkbird-cook-card") as HTMLElement & {
   setConfig(config: Record<string, unknown>): void;
 };
 card.setConfig({ type: "custom:inkbird-cook-card", alarm_sound: params.get("sound") !== "0" });
+// As Home Assistant does for the card of a panel view.
+(card as unknown as { isPanel: boolean }).isPanel = true;
 card.hass = hass;
 const view = document.getElementById("view")!;
 view.append(card);

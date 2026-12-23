@@ -1,4 +1,4 @@
-import { type TemplateResult, html, nothing } from "lit";
+import { type TemplateResult, css, html, nothing } from "lit";
 import type { AlertKind, AlertView } from "./types";
 import { probeColor } from "./probe";
 
@@ -16,26 +16,132 @@ export interface BannerActions {
   dismissAll(): void;
 }
 
+const KINDS: Record<AlertKind, { title: string; icon: string }> = {
+  target: { title: "Target reached", icon: "mdi:thermometer-check" },
+  pre_alarm: { title: "Almost at target", icon: "mdi:thermometer-chevron-up" },
+  ambient_high: { title: "Grill too hot", icon: "mdi:fire-alert" },
+  ambient_low: { title: "Grill too cold", icon: "mdi:snowflake-thermometer" },
+  probe_lost: { title: "Probe signal lost", icon: "mdi:access-point-off" },
+  rest_done: { title: "Rest done", icon: "mdi:timer-check-outline" },
+};
+
 export function alertBanner(alerts: AlertView[], actions: BannerActions): TemplateResult | typeof nothing {
   if (!alerts.length) return nothing;
   return html`<section class="alerts" role="alert">
     ${alerts.map(
       (alert) => html`<div class="alert ${alertTone(alert.kind)}">
-        <span class="badge" style="--c:${probeColor(alert.probe)}">${alert.probe}</span>
-        <span class="alert-msg">${alert.message}</span>
+        <span class="alert-icon"><ha-icon icon=${KINDS[alert.kind].icon}></ha-icon></span>
+        <div class="alert-text">
+          <div class="alert-title">
+            <span class="badge" style="--c:${probeColor(alert.probe)}">${alert.probe}</span>${KINDS[alert.kind].title}
+          </div>
+          <div class="alert-msg">${alert.message}</div>
+        </div>
         <span class="alert-actions">
           ${alert.kind === "target"
-            ? html`<button class="btn solid" @click=${() => actions.startRest(alert)}>Start rest</button>`
+            ? html`<button class="pill primary" @click=${() => actions.startRest(alert)}>
+                <ha-icon icon="mdi:timer-sand"></ha-icon>Start rest
+              </button>`
             : nothing}
-          <button class="btn" @click=${() => actions.dismiss(alert)}>Dismiss</button>
+          <button class="pill" @click=${() => actions.dismiss(alert)}>Dismiss</button>
         </span>
       </div>`,
     )}
     ${alerts.length > 1
-      ? html`<div class="alert-all"><button class="btn" @click=${actions.dismissAll}>Dismiss all</button></div>`
+      ? html`<div class="alert-all"><button class="pill" @click=${actions.dismissAll}>Dismiss all</button></div>`
       : nothing}
   </section>`;
 }
+
+export const alertStyles = css`
+  .alerts {
+    position: sticky;
+    top: var(--ic-header, 0px);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .alert {
+    --tone: var(--ic-red);
+    --tone-rgb: 255, 69, 58;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 10px 10px 10px 12px;
+    border-radius: var(--ic-radius-tile);
+    border: 1px solid rgba(var(--tone-rgb), 0.45);
+    background:
+      linear-gradient(rgba(var(--tone-rgb), 0.16), rgba(var(--tone-rgb), 0.16)),
+      var(--ic-surface);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    animation: glow 1.6s ease-in-out infinite alternate;
+  }
+  .alert.amber {
+    --tone: var(--ic-amber);
+    --tone-rgb: 255, 176, 32;
+  }
+  .alert.green {
+    --tone: var(--ic-green);
+    --tone-rgb: 50, 215, 75;
+    animation: none;
+  }
+  @keyframes glow {
+    from {
+      border-color: rgba(var(--tone-rgb), 0.3);
+    }
+    to {
+      border-color: rgba(var(--tone-rgb), 0.95);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .alert {
+      animation: none;
+    }
+  }
+  .alert-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--tone);
+    color: #0b0d10;
+    --mdc-icon-size: 22px;
+  }
+  .alert-text {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .alert-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .alert-title .badge {
+    width: 20px;
+    height: 20px;
+    font-size: 12px;
+  }
+  .alert-msg {
+    margin-top: 2px;
+    font-size: 14px;
+    color: var(--ic-text-2);
+  }
+  .alert-actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .alert-all {
+    display: flex;
+    justify-content: flex-end;
+  }
+`;
 
 /**
  * A repeating beep with the Web Audio API. Browsers start an AudioContext only

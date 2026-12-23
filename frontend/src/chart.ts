@@ -158,7 +158,7 @@ export function chart(p: ChartProps): SVGTemplateResult {
       (t) => svg`<text x=${x(t)} y=${h - 8} text-anchor="middle" class="axis">${clock(t)}</text>`,
     )}
     ${target !== null
-      ? svg`<line x1=${M.left} x2=${w - M.right} y1=${y(target)} y2=${y(target)} stroke="var(--ic-fg)" stroke-width="1.5" stroke-dasharray="6 5" opacity="0.7"></line>`
+      ? svg`<line x1=${M.left} x2=${w - M.right} y1=${y(target)} y2=${y(target)} stroke="var(--ic-text)" stroke-width="1.5" stroke-dasharray="6 5" opacity="0.7"></line>`
       : nothing}
     <path d=${pathOf(thin(ambient), x, y)} fill="none" stroke=${p.color} stroke-width="1.5" opacity="0.45" stroke-linejoin="round"></path>
     <path d=${pathOf(thin(food), x, y)} fill="none" stroke=${p.color} stroke-width="3" stroke-linejoin="round" stroke-linecap="round"></path>

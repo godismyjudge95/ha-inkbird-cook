@@ -6,8 +6,12 @@ export function probeColor(probe: number): string {
   return PROBE_COLORS[(probe - 1) % PROBE_COLORS.length];
 }
 
-/** The cook label, else food and doneness, else "Probe N". */
-export function probeLabel(p: ProbeView, foods: Food[]): string {
+/**
+ * The name of a probe next to its number badge: the cook's label, else its
+ * food and doneness, else the state of the probe. Never "Probe N": the badge
+ * already shows the number.
+ */
+export function probeTitle(p: ProbeView, foods: Food[]): string {
   const s = p.settings;
   if (s?.label) return s.label;
   const food = s?.food ? foods.find((f) => f.id === s.food) : undefined;
@@ -15,7 +19,18 @@ export function probeLabel(p: ProbeView, foods: Food[]): string {
     const doneness = food.doneness.find((d) => d.id === s!.doneness);
     return doneness && food.doneness.length > 1 ? `${food.name} · ${doneness.name}` : food.name;
   }
-  return s ? `Probe ${p.probe} cook` : `Probe ${p.probe}`;
+  if (s) return "Custom cook";
+  if (p.charging) return "In dock";
+  if (!p.connected) return "No probe";
+  return "No cook";
+}
+
+/** The mdi icon for a battery level, in steps of 10 %. */
+export function batteryIcon(level: number, charging: boolean): string {
+  const step = Math.min(Math.max(Math.round(level / 10) * 10, 0), 100);
+  if (charging) return step === 0 ? "mdi:battery-charging-outline" : `mdi:battery-charging-${step}`;
+  if (step === 0) return "mdi:battery-outline";
+  return step === 100 ? "mdi:battery" : `mdi:battery-${step}`;
 }
 
 /** A fridge-cold piece of meat, for a cook with no logged start. */

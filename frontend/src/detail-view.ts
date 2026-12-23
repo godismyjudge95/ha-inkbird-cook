@@ -1,9 +1,8 @@
 import { LitElement, type PropertyValues, type TemplateResult, css, html, nothing } from "lit";
 import { chart } from "./chart";
-import { back } from "./icons";
-import { probeColor, probeLabel } from "./probe";
+import { probeColor, probeTitle } from "./probe";
 import { shared } from "./styles";
-import { ambientLine, probeGauge, status, tileStyles } from "./tile";
+import { ambientLine, batteryLevel, probeGauge, status, tileStyles } from "./tile";
 import { clock, countdown, duration } from "./time";
 import type { Food, ProbeView, Sample } from "./types";
 import { type Unit, formatDelta, formatTemp } from "./units";
@@ -57,17 +56,21 @@ export class DetailView extends LitElement {
     const st = status(p, this.now, this.unit);
     return html`<div class="detail" style="--c:${probeColor(p.probe)}">
       <div class="top">
-        <button class="icon-btn" aria-label="Back" @click=${() => this._emit("back")}>${back}</button>
+        <button class="icon-btn" aria-label="Back" @click=${() => this._emit("back")}>
+          <ha-icon icon="mdi:arrow-left"></ha-icon>
+        </button>
         <span class="badge">${p.probe}</span>
-        <h2>${probeLabel(p, this.foods)}</h2>
+        <h2>${probeTitle(p, this.foods)}</h2>
+        ${batteryLevel(p)}
       </div>
       <div class="body">
         <div class="left">
           <div class="big-gauge">${probeGauge(p, this)}</div>
           ${ambientLine(p, this.unit)}
-          <div class="status ${st.tone} num">${st.text}</div>
+          ${p.phase !== "idle" ? html`<div class="status ${st.tone} num">${st.text}</div>` : nothing}
         </div>
         <div class="right">
+          <div class="section">Temperature</div>
           <div class="chart-box">
             ${this._size.width
               ? chart({
@@ -124,18 +127,32 @@ export class DetailView extends LitElement {
 
   private _actions(p: ProbeView): TemplateResult {
     if (p.phase === "idle") {
-      return html`<button class="btn solid" @click=${() => this._emit("edit")}>Set cook</button>`;
+      return html`<button class="pill primary" ?disabled=${p.charging || !p.connected} @click=${() => this._emit("edit")}>
+        <ha-icon icon="mdi:plus"></ha-icon>Set cook
+      </button>`;
     }
     if (this._confirmStop) {
       return html`<span class="confirm">Stop this cook?</span>
-        <button class="btn" @click=${() => (this._confirmStop = false)}>Keep cooking</button>
-        <button class="btn danger" @click=${() => this._emit("stop")}>Stop cook</button>`;
+        <button class="pill" @click=${() => (this._confirmStop = false)}>Keep cooking</button>
+        <button class="pill danger" @click=${() => this._emit("stop")}>
+          <ha-icon icon="mdi:stop"></ha-icon>Stop cook
+        </button>`;
     }
     const canRest = p.phase === "cooking" || p.phase === "almost" || p.phase === "ready";
     return html`
-      ${canRest ? html`<button class="btn solid" @click=${() => this._emit("rest")}>Start rest</button>` : nothing}
-      ${p.phase !== "done" ? html`<button class="btn" @click=${() => this._emit("edit")}>Change target</button>` : nothing}
-      <button class="btn" @click=${() => (this._confirmStop = true)}>Stop cook</button>
+      ${canRest
+        ? html`<button class="pill primary" @click=${() => this._emit("rest")}>
+            <ha-icon icon="mdi:timer-sand"></ha-icon>Start rest
+          </button>`
+        : nothing}
+      ${p.phase !== "done"
+        ? html`<button class="pill" @click=${() => this._emit("edit")}>
+            <ha-icon icon="mdi:pencil"></ha-icon>Change target
+          </button>`
+        : nothing}
+      <button class="pill" @click=${() => (this._confirmStop = true)}>
+        <ha-icon icon="mdi:stop"></ha-icon>Stop cook
+      </button>
     `;
   }
 
@@ -154,11 +171,10 @@ export class DetailView extends LitElement {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas: "top" "body" "actions";
         gap: 16px;
-        padding: 16px;
-        border-radius: var(--ic-radius);
+        padding: 14px;
+        border-radius: var(--ic-radius-main);
         background: var(--ic-surface);
-        border: 1px solid var(--ic-line);
-        border-top: 4px solid var(--c);
+        border: 1px solid var(--ic-hairline);
       }
       .top {
         grid-area: top;
@@ -169,8 +185,8 @@ export class DetailView extends LitElement {
       }
       h2 {
         margin: 0;
-        font-size: 24px;
-        font-weight: 700;
+        font-size: 20px;
+        font-weight: 600;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -205,8 +221,8 @@ export class DetailView extends LitElement {
         display: block;
       }
       .chart .axis {
-        fill: var(--ic-faint);
-        font-size: 12px;
+        fill: var(--ic-text-3);
+        font-size: 11px;
         font-variant-numeric: tabular-nums;
       }
       .chart-note {
@@ -214,13 +230,14 @@ export class DetailView extends LitElement {
         inset: 0;
         display: grid;
         place-items: center;
-        color: var(--ic-muted);
+        color: var(--ic-text-2);
       }
       .legend {
         display: flex;
         gap: 18px;
-        font-size: 14px;
-        color: var(--ic-muted);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--ic-text-2);
       }
       .legend span {
         display: flex;
@@ -238,7 +255,7 @@ export class DetailView extends LitElement {
         opacity: 0.5;
       }
       .legend i.tgt {
-        border-top: 2px dashed var(--ic-fg);
+        border-top: 2px dashed var(--ic-text);
       }
       .stats {
         margin: 0;
@@ -247,19 +264,22 @@ export class DetailView extends LitElement {
         gap: 8px;
       }
       .stats div {
-        padding: 10px 12px;
-        border-radius: 12px;
+        padding: 8px 12px;
+        border-radius: var(--ic-radius-tile);
         background: var(--ic-raised);
         min-width: 0;
       }
       dt {
-        font-size: 13px;
-        color: var(--ic-muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--ic-text-2);
       }
       dd {
         margin: 2px 0 0;
-        font-size: 19px;
-        font-weight: 650;
+        font-size: 17px;
+        font-weight: 600;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -274,11 +294,11 @@ export class DetailView extends LitElement {
       }
       .confirm {
         margin-right: auto;
-        font-size: 18px;
+        font-size: 15px;
         font-weight: 600;
       }
       @container (max-width: 759px) {
-        .actions .btn {
+        .actions .pill {
           flex: 1 1 140px;
         }
       }
@@ -299,7 +319,7 @@ export class DetailView extends LitElement {
           width: min(100%, 320px, max(180px, calc(100vh - 380px)));
         }
         .chart-box {
-          height: clamp(130px, calc(100vh - 480px), 340px);
+          height: clamp(120px, calc(100vh - 500px), 340px);
         }
       }
       @media (max-height: 760px) {
@@ -311,7 +331,7 @@ export class DetailView extends LitElement {
           padding: 6px 10px;
         }
         dd {
-          font-size: 17px;
+          font-size: 16px;
         }
       }
     `,

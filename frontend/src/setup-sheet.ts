@@ -1,5 +1,4 @@
 import { LitElement, type TemplateResult, css, html, nothing } from "lit";
-import { back, close, minus, plus } from "./icons";
 import { probeColor } from "./probe";
 import { shared } from "./styles";
 import type { CookSettings, Doneness, Food, StartCook } from "./types";
@@ -180,12 +179,12 @@ export class SetupSheet extends LitElement {
     return html`<div class="sheet" style="--c:${probeColor(this.probe)}">
       <div class="top">
         ${canBack
-          ? html`<button class="icon-btn" aria-label="Back" @click=${this._back}>${back}</button>`
+          ? html`<button class="icon-btn" aria-label="Back" @click=${this._back}><ha-icon icon="mdi:arrow-left"></ha-icon></button>`
           : nothing}
         <span class="badge">${this.probe}</span>
         <h2>${titles[this._step]}</h2>
         <button class="icon-btn close" aria-label="Close" @click=${() => this.dispatchEvent(new CustomEvent("close"))}>
-          ${close}
+          <ha-icon icon="mdi:close"></ha-icon>
         </button>
       </div>
       ${this._step === 1 ? this._foods() : this._step === 2 ? this._donenessStep() : this._settings()}
@@ -230,10 +229,10 @@ export class SetupSheet extends LitElement {
     const plusH = hold(1);
     return html`<div class="stepper">
       <button class="icon-btn" aria-label=${`Lower ${label}`} @pointerdown=${minusH.down} @pointerup=${stop}
-        @pointercancel=${stop} @lostpointercapture=${stop} @click=${minusH.click}>${minus}</button>
+        @pointercancel=${stop} @lostpointercapture=${stop} @click=${minusH.click}><ha-icon icon="mdi:minus"></ha-icon></button>
       <span class="value num" aria-label=${label}>${value}</span>
       <button class="icon-btn" aria-label=${`Raise ${label}`} @pointerdown=${plusH.down} @pointerup=${stop}
-        @pointercancel=${stop} @lostpointercapture=${stop} @click=${plusH.click}>${plus}</button>
+        @pointercancel=${stop} @lostpointercapture=${stop} @click=${plusH.click}><ha-icon icon="mdi:plus"></ha-icon></button>
     </div>`;
   }
 
@@ -244,13 +243,13 @@ export class SetupSheet extends LitElement {
     return html`<div class="settings">
         <div class="col">
           <section class="row target">
-            <h3>Target</h3>
+            <h3 class="section">Target</h3>
             ${this._stepper("target", `${formatTemp(this._target, u)}°`, (n) => {
               this._target = this._nudge(this._target, n);
             })}
           </section>
           <section class="row">
-            <h3>Pre-alarm</h3>
+            <h3 class="section">Pre-alarm</h3>
             <div class="chips">
               ${PRE_ALARMS[u].map(
                 (v) => html`<button
@@ -263,7 +262,7 @@ export class SetupSheet extends LitElement {
             </div>
           </section>
           <section class="row">
-            <h3>Rest</h3>
+            <h3 class="section">Rest</h3>
             ${this._stepper("rest minutes", `${this._rest} min`, (n) => {
               this._rest = Math.min(Math.max(this._rest + n, 0), 240);
             })}
@@ -271,7 +270,7 @@ export class SetupSheet extends LitElement {
         </div>
         <div class="col">
           <section class="row">
-            <h3>Grill range</h3>
+            <h3 class="section">Grill range</h3>
             <div class="chips">
               <button class="chip ${this._rangeOn ? "" : "on"}" @click=${() => (this._rangeOn = false)}>Off</button>
               <button class="chip ${this._rangeOn ? "on" : ""}" @click=${() => (this._rangeOn = true)}>On</button>
@@ -279,20 +278,20 @@ export class SetupSheet extends LitElement {
           </section>
           ${this._rangeOn
             ? html`<section class="row">
-                  <h3>Low</h3>
+                  <h3 class="section">Low</h3>
                   ${this._stepper("grill low", `${formatTemp(this._rangeMin, u)}°`, (n) => {
                     this._rangeMin = Math.min(this._nudge(this._rangeMin, n), this._nudge(this._rangeMax, -1));
                   })}
                 </section>
                 <section class="row">
-                  <h3>High</h3>
+                  <h3 class="section">High</h3>
                   ${this._stepper("grill high", `${formatTemp(this._rangeMax, u)}°`, (n) => {
                     this._rangeMax = Math.max(this._nudge(this._rangeMax, n), this._nudge(this._rangeMin, 1));
                   })}
                 </section>`
             : nothing}
           <section class="row">
-            <h3>Label</h3>
+            <h3 class="section">Label</h3>
             <input
               type="text"
               maxlength="40"
@@ -305,7 +304,7 @@ export class SetupSheet extends LitElement {
       </div>
       <div class="footer">
         ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : nothing}
-        <button class="btn solid go" ?disabled=${this._busy} @click=${this._submit}>
+        <button class="pill primary go" ?disabled=${this._busy} @click=${this._submit}>
           ${this._busy ? "Saving…" : this.current ? "Save" : `Start cook · ${formatUser(toUser(this._target, u), u)}°`}
         </button>
       </div>`;
@@ -319,11 +318,10 @@ export class SetupSheet extends LitElement {
         container-type: inline-size;
       }
       .sheet {
-        padding: 16px;
-        border-radius: var(--ic-radius);
+        padding: 14px 16px 16px;
+        border-radius: var(--ic-radius-main);
         background: var(--ic-surface);
-        border: 1px solid var(--ic-line);
-        border-top: 4px solid var(--c);
+        border: 1px solid var(--ic-hairline);
       }
       .top {
         display: flex;
@@ -334,8 +332,8 @@ export class SetupSheet extends LitElement {
       h2 {
         flex: 1;
         margin: 0;
-        font-size: 24px;
-        font-weight: 700;
+        font-size: 20px;
+        font-weight: 600;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -343,11 +341,6 @@ export class SetupSheet extends LitElement {
       }
       h3 {
         margin: 0;
-        font-size: 14px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--ic-muted);
       }
       .choices {
         display: grid;
@@ -365,10 +358,10 @@ export class SetupSheet extends LitElement {
       .choice {
         min-height: 64px;
         padding: 8px 14px;
-        border-radius: 14px;
-        border: 1px solid var(--ic-line);
+        border-radius: var(--ic-radius-tile);
+        border: 1px solid var(--ic-hairline);
         background: var(--ic-raised);
-        font-size: 18px;
+        font-size: 16px;
         font-weight: 600;
         text-align: left;
         cursor: pointer;
@@ -380,15 +373,15 @@ export class SetupSheet extends LitElement {
         justify-content: center;
         gap: 2px;
         min-height: 60px;
-        font-size: 17px;
-        line-height: 1.2;
+        font-size: 15px;
+        line-height: 1.25;
       }
       .food .cat {
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 600;
         text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--ic-faint);
+        letter-spacing: 0.08em;
+        color: var(--ic-text-3);
       }
       .choice:active,
       .chip:active {
@@ -402,9 +395,8 @@ export class SetupSheet extends LitElement {
         gap: 4px;
       }
       .doneness .temp {
-        font-size: 30px;
-        font-weight: 750;
-        color: var(--c);
+        font-size: 28px;
+        font-weight: 600;
       }
       .settings {
         display: grid;
@@ -416,7 +408,7 @@ export class SetupSheet extends LitElement {
         flex-wrap: wrap;
         gap: 8px 16px;
         padding: 8px 0;
-        border-bottom: 1px solid var(--ic-line);
+        border-bottom: 1px solid var(--ic-hairline);
       }
       .row h3 {
         width: 110px;
@@ -429,15 +421,16 @@ export class SetupSheet extends LitElement {
       .stepper .value {
         min-width: 110px;
         text-align: center;
-        font-size: 28px;
-        font-weight: 700;
+        font-size: 24px;
+        font-weight: 600;
       }
       .target .stepper .value {
-        font-size: 40px;
+        font-size: 36px;
         min-width: 140px;
-        color: var(--c);
       }
       .stepper .icon-btn {
+        width: 56px;
+        height: 56px;
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
@@ -450,33 +443,38 @@ export class SetupSheet extends LitElement {
       .chip {
         min-width: 64px;
         min-height: 56px;
-        padding: 0 14px;
-        border-radius: 28px;
-        border: 1px solid var(--ic-line);
+        padding: 0 16px;
+        border-radius: 999px;
+        border: 1px solid var(--ic-hairline);
         background: var(--ic-raised);
-        font-size: 18px;
+        color: var(--ic-text-2);
+        font-size: 15px;
         font-weight: 600;
         cursor: pointer;
       }
       .chip.on {
-        background: var(--c);
-        color: #0b0c0f;
-        border-color: transparent;
+        background: var(--ic-accent);
+        border-color: var(--ic-accent);
+        color: #fff;
       }
       input {
         flex: 1;
         min-width: 180px;
         min-height: 56px;
         padding: 0 16px;
-        border-radius: 14px;
-        border: 1px solid var(--ic-line);
+        border-radius: var(--ic-radius-tile);
+        border: 1px solid var(--ic-hairline);
         background: var(--ic-bg);
-        color: var(--ic-fg);
+        color: var(--ic-text);
         font: inherit;
-        font-size: 18px;
+        font-size: 16px;
       }
       input::placeholder {
-        color: var(--ic-faint);
+        color: var(--ic-text-3);
+      }
+      input:focus {
+        outline: 2px solid var(--ic-accent);
+        outline-offset: -1px;
       }
       /* The main button stays in reach at the bottom of the screen while the
          settings scroll. */
@@ -487,7 +485,7 @@ export class SetupSheet extends LitElement {
         margin: 0 -16px -16px;
         padding: 12px 16px 16px;
         background: var(--ic-surface);
-        border-radius: 0 0 var(--ic-radius) var(--ic-radius);
+        border-radius: 0 0 var(--ic-radius-main) var(--ic-radius-main);
         box-shadow: 0 -10px 14px -10px rgba(0, 0, 0, 0.8);
       }
       .error {
@@ -500,8 +498,8 @@ export class SetupSheet extends LitElement {
       }
       .go {
         width: 100%;
-        min-height: 64px;
-        font-size: 20px;
+        min-height: 56px;
+        font-size: 17px;
       }
       @container (max-width: 520px) {
         .row h3 {
